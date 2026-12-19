@@ -190,8 +190,11 @@ let stringArrs = parser.stringArrs(csvStr);
 let typedObjs = parser.typedObjs(stringArrs);
 ```
 
-Need a custom or user-defined parser for a specific column?
-No problem!
+Column replacements (`repl.empty`, `repl.null`, and `repl.NaN`) accept strings, numbers, booleans, or `null`.
+Set a replacement to `undefined` to pass the original string to the column parser instead.
+If a converter uses an unsupported replacement type, uDSV throws a `TypeError` when it builds that converter.
+
+For arrays, objects, or other custom values, use a column parser:
 
 ```js
 const csvStr = `a,b,c\n1,2,a-b-c\n4,5,d-e`;
@@ -246,9 +249,8 @@ let typedDeep = parser2.typedDeep(csvStr2);
 
 **CSP Note:**
 
-uDSV uses dynamically-generated functions (via `new Function()`) for its `.typed*()` methods.
-These functions are lazy-generated and use `JSON.stringify()` [code-injection guards](https://github.com/leeoniya/uDSV/commit/4e7472a7015c0a7ae5ae76e41f282bd4bdcf0c67), so the risk should be minimal.
-Nevertheless, if you have strict [CSP headers](https://developer.mozilla.org/en-US/docs/Web/HTTP/CSP) without `unsafe-eval`, you won't be able to take advantage of the typed methods and will have to do the type conversion from the string tuples yourself.
+uDSV uses `new Function()` to generate converters on first use of `.typed*()` and `.stringObjs()`.
+If your [Content Security Policy](https://developer.mozilla.org/en-US/docs/Web/HTTP/CSP) blocks `unsafe-eval`, use `.stringArrs()` or `.stringCols()` and convert the values yourself.
 
 ---
 ### Incremental / Streaming
