@@ -17,7 +17,7 @@ var uDSV = (function (exports) {
 	const semi  = ';';
 
 	const ISO8601 = /^\d{4}-\d{2}-\d{2}(?:T\d{2}:\d{2}:\d{2}(?:\.\d{3,})?(?:Z|[-+]\d{2}:?\d{2}))?$/;
-	const BOOL_RE = /^(?:t(?:rue)?|f(?:alse)?|y(?:es)?|n(?:o)?|0|1)$/i;
+	const BOOL_RE = /^(?:t(?:rue)?|f(?:alse)?|y(?:es)?|n(?:o)?)$/i;
 
 	const COL_DELIMS = [tab, pipe, semi, comma];
 
@@ -26,19 +26,11 @@ var uDSV = (function (exports) {
 	}
 
 	function boolTrue(v) {
-		let [c0, c1 = ''] = v;
-
-		return (
-			c0 == '1' || c0 == '0' ? '1' :
-
-			c0 == 't' || c0 == 'f' ? (c1 == '' ? 't' : 'true') :
-			c0 == 'T' || c0 == 'F' ? (c1 == '' ? 'T' : c1 == 'R' || c1 === 'A' ? 'TRUE' : 'True') :
-
-			c0 == 'y' || c0 == 'n' ? (c1 == '' ? 'y' : 'yes') :
-			c0 == 'Y' || c0 == 'N' ? (c1 == '' ? 'Y' : c1 == 'E' || c1 === 'O' ? 'YES'  : 'Yes')  :
-
-			''
-		);
+		// Match the spelling and capitalization of the sampled boolean.
+		let t = /^[yn]/i.test(v) ? 'Yes' : 'True';
+		if (v.length === 1)
+			t = t[0];
+		return /^[a-z]/.test(v) ? t.toLowerCase() : /^.[A-Z]/.test(v) ? t.toUpperCase() : t;
 	}
 
 	function isJSON(v) {
@@ -59,34 +51,23 @@ var uDSV = (function (exports) {
 	const T_JSON    = 'j';
 	const T_BOOLEAN = 'b';
 
+	const NULLS = ['', 'null', 'Null', 'NULL', 'NaN', 'undefined', 'Undefined', 'UNDEFINED'];
+
 	function guessType(ci, rows) {
-		// row with a value to analyze
-		let row = rows.findLast(r =>
-			r[ci] !== ''     &&
-			r[ci] !== 'null' &&
-			r[ci] !== 'Null' &&
-			r[ci] !== 'NULL' &&
-			r[ci] !== 'NaN'  &&
-			r[ci] !== 'undefined' &&
-			r[ci] !== 'Undefined' &&
-			r[ci] !== 'UNDEFINED'
+		let row = rows.findLast(r => !NULLS.includes(r[ci]));
+
+		if (row == null)
+			return T_STRING;
+
+		let v = row[ci];
+
+		return (
+			ISO8601.test(v) ? T_DATE                        :
+			!isNaN(v)       ? T_NUMBER                      :
+			BOOL_RE.test(v) ? T_BOOLEAN + ':' + boolTrue(v) :
+			isJSON(v)       ? T_JSON                        :
+			T_STRING
 		);
-
-		let t = T_STRING;
-
-		if (row != null) {
-			let v = row[ci];
-
-			t = (
-				ISO8601.test(v) ? T_DATE                        :
-				+v === +v       ? T_NUMBER                      :
-				BOOL_RE.test(v) ? T_BOOLEAN + ':' + boolTrue(v) :
-				isJSON(v)       ? T_JSON                        :
-				t
-			);
-		}
-
-		return t;
 	}
 
 	const toJSON = JSON.stringify;
@@ -113,7 +94,7 @@ var uDSV = (function (exports) {
 			type    === T_TIME    ? `Date.parse(${rv})`                  :
 			type    === T_JSON    ? `JSON.parse(${rv})`                  :
 			type    === T_NUMBER  ? `+${rv}`                             :
-			type[0] === T_BOOLEAN ? `${rv} === ${toJSON(type.slice(2))}` :
+			type[0] === T_BOOLEAN ? `${rv}===${toJSON(type.slice(2))}`   :
 			rv;
 
 		let nan   = type === T_NUMBER ? replExpr(repl.NaN) : void 0;
@@ -121,11 +102,11 @@ var uDSV = (function (exports) {
 		let empty = replExpr(repl.empty);
 
 		if (nan !== void 0)
-			parseExpr = `${rv} === 'NaN' ? ${nan} : ${parseExpr}`;
+			parseExpr = `${rv}==='NaN'?${nan}:${parseExpr}`;
 		if (nil !== void 0)
-			parseExpr = `${rv} === 'null' || ${rv} === 'NULL' ? ${nil} : ${parseExpr}`;
+			parseExpr = `${rv}==='null'||${rv}==='NULL'?${nil}:${parseExpr}`;
 		if (empty !== void 0)
-			parseExpr = `${rv} === '' ? ${empty} : ${parseExpr}`;
+			parseExpr = `${rv}===''?${empty}:${parseExpr}`;
 
 		return parseExpr;
 	}
@@ -133,7 +114,7 @@ var uDSV = (function (exports) {
 	const segsRe = /\w+(?:\[|\]?[\.\[]?|$)/gm;
 	const identity = row => row;
 
-	function genToTypedRow(cols, objs = false, deep = false) {
+	function genToTypedRow(cols, objs, deep, append) {
 		if (!objs && cols.every(c => c.type === T_STRING))
 			return identity;
 
@@ -141,50 +122,43 @@ var uDSV = (function (exports) {
 
 		if (objs && deep) {
 			let tplObj = {};
-			let colIdx = 0;
 
-			let paths = cols.map(c => c.name.replace(/\.(\d+)\.?/gi, '[$1]'));
-
-			do {
-				let path = paths.shift();
-
-				let segs = /\s/.test(path) ? [path] : [...path.matchAll(segsRe)].flatMap(m => m.map(m => m.replace(']', '')));
+			cols.forEach((col, colIdx) => {
+				let path = col.name.replace(/\.(\d+)\.?/g, '[$1]');
+				let segs = /\s/.test(path) ? [path] : path.match(segsRe).map(seg => seg.replace(']', ''));
 
 				let node = tplObj;
-				do {
-					let seg = segs.shift();
 
-					let key = seg;
-					let endChar = seg.at(-1);
+				for (let key of segs) {
+					let endChar = key.at(-1);
 					let hasKids = endChar == '.' || endChar == '[';
 
 					if (hasKids) {
-						key = seg.slice(0, -1);
-						let nextNode = node[key] ?? (endChar == '.' ? {} : []);
-						node = node[key] = nextNode;
+						key = key.slice(0, -1);
+						node = node[key] ??= endChar == '.' ? {} : [];
 					}
 					else
 						node[key] = `¦${colIdx}¦`;
-				} while (segs.length > 0);
-
-				colIdx++;
-			} while (paths.length > 0);
+				}
+			});
 
 			buf = toJSON(tplObj).replace(/"¦(\d+)¦"/g, (m, ci) => getValParseExpr(+ci, cols[+ci]));
 		}
 		else {
-			buf = objs ? '{' : '[';
+			buf = cols.map((col, ci) => {
+				let expr = getValParseExpr(ci, col);
+				return (
+					objs   ? toJSON(col.name) + ':' + expr :
+					append ? `b[${ci}].push(${expr})`      :
+					expr
+				);
+			}).join(',');
 
-			cols.forEach((col, ci) => {
-				if (objs)
-					buf += toJSON(col.name) + ':';
-				buf += getValParseExpr(ci, col) + ',';
-			});
-
-			buf += objs ? '}' : ']';
+			if (!append)
+				buf = objs ? `{${buf}}` : `[${buf}]`;
 		}
 
-		return new Function('c', `return r => (${buf});`)(cols);
+		return new Function('c', `return (r,b) => (${buf});`)(cols);
 	}
 
 	// https://www.loc.gov/preservation/digital/formats/fdd/fdd000323.shtml
@@ -208,11 +182,8 @@ var uDSV = (function (exports) {
 
 		// will fail if header contains line breaks in quoted value
 		// will fail if single line without line breaks
-		const rowRE         = new RegExp(`(.*)(${rowDelim ?? '\r\n|\r|\n'})`);
-		const firstRowMatch = csvStr.match(rowRE);
-		const firstRowStr   = firstRowMatch[1];
-
-		rowDelim ??= firstRowMatch[2];
+		const [, firstRowStr, delim] = csvStr.match(new RegExp(`(.*)(${rowDelim ?? '\r\n|\r|\n'})`));
+		rowDelim ??= delim;
 		colDelim ??= COL_DELIMS.find(delim => firstRowStr.indexOf(delim) > -1) ?? comma;
 
 		const schema = {
@@ -235,17 +206,17 @@ var uDSV = (function (exports) {
 
 		let headerRows = headerFn(firstRows) ?? [];
 
-		let skip = schema.skip = headerRows.length;
+		schema.skip = headerRows.length;
 
 		// first non-null row
-		let colNames = headerRows.find(row => row != null) ?? [...Array(firstRows[0].length).keys()];
+		let colNames = headerRows.find(row => row != null) ?? [...firstRows[0].keys()];
 
-		firstRows.splice(0, skip);
+		firstRows.splice(0, schema.skip);
 
 		colNames.forEach((colName, colIdx) => {
 			let type = guessType(colIdx, firstRows);
 
-			let col = {
+			schema.cols.push({
 				name: colName,
 				type,
 				// this could be type-dependant (e.g. {empty: 0, null: 0, NaN: NaN} for numbers)
@@ -254,9 +225,7 @@ var uDSV = (function (exports) {
 					NaN: void 0,
 					null: void 0,
 				},
-			};
-
-			schema.cols.push(col);
+			});
 		});
 
 		return schema;
@@ -265,71 +234,66 @@ var uDSV = (function (exports) {
 	function initParser(schema) {
 		let { skip, cols } = schema;
 
-		let _toArr = null;
-		let _toObj = null;
-		let _toDeep = null;
-		let _toObjS = null;
-
-		let streamState = 0;
-		let streamParse = null;
-		let streamCb = null;
+		let streaming = false;
+		let streamParse;
+		let streamCb;
 		let prevUnparsed = '';
 
-		let buf = null;
+		let buf;
 
 		function reset() {
-			streamState = 0;
+			streaming = false;
 			prevUnparsed = '';
 			streamParse = streamCb = buf = null;
 		}
 
-		let accum    = (row, buf, add) => {
-			add(buf, row);
-			return true;
-		};
-		let initRows = () => [];
-		let initCols = () => cols.map(c => []);
-		let addRow   = (buf, row) => { buf.push(row); };
-		let addCol   = (buf, row) => {
+		let accum  = (row, buf, add) => add(buf, row);
+		let addRow = (buf, row) => { buf.push(row); };
+		let addCol = (buf, row) => {
 			for (let i = 0; i < cols.length; i++)
 				buf[i].push(row[i]);
 		};
 
-		function gen(accInit, accAppend, genConvertRow) {
-			let convertRow = null;
+		function gen(genConvertRow, byCol) {
+			let accAppend = byCol ? addCol : addRow;
+			let convertRow, appendCols, nums;
 
 			return (csvStr, cb = accum) => {
-				convertRow ??= genConvertRow();
+				// The default column collector can bypass the intermediate typed tuple.
+				let direct = byCol && cb === accum;
+				let convert = direct ? (appendCols ??= genConvertRow(true)) : (convertRow ??= genConvertRow());
 
 				let _skip = buf == null ? skip : 0;
 
-				buf ??= accInit();
+				buf ??= byCol ? cols.map(() => []) : [];
 				let out = buf;
-				let withEOF = streamState === 0 || streamState === 2;
+				let withEOF = !streaming;
 
-				let halted = false;
+				let each = direct && convert !== identity ?
+					row => convert(row, out) :
+					row => cb(convert(row), out, accAppend);
 
 				if (Array.isArray(csvStr)) {
 					for (let i = 0; i < csvStr.length; i++) {
-						let row = csvStr[i];
-						let res = cb(convertRow(row), out, accAppend);
-
-						if (res === false) {
-							halted = true;
+						if (each(csvStr[i]) === false) {
+							prevUnparsed = false;
 							break;
 						}
 					}
 				}
 				else {
-					// Only reuse the raw row when neither the output nor a callback can retain it.
-					let reuseRow = convertRow !== identity || (cb === accum && accAppend === addCol);
-					[prevUnparsed, halted] = parse(csvStr, schema, _skip, row => cb(convertRow(row), out, accAppend), withEOF, null, reuseRow);
+					// A callback can retain the raw row if the converter passes it through.
+					let reuseRow = convert !== identity || direct;
+
+					if (convert !== identity && genConvertRow !== _toObjSGen)
+						nums ??= cols.map(c => c.type === T_NUMBER && c.parse == null);
+
+					prevUnparsed = parse(csvStr, schema, _skip, each, withEOF, null, reuseRow, nums);
 				}
 
-				if (halted && streamState !== 0)
+				if (prevUnparsed === false)
 					reset();
-
-				if (withEOF)
+				else if (withEOF)
 					buf = null;
 
 				return out;
@@ -337,64 +301,35 @@ var uDSV = (function (exports) {
 		}
 
 		const _toStrGen = () => identity;
+		const _toArrGen = append => genToTypedRow(cols, false, false, append);
 
-		const _toArrGen = () => {
-			_toArr ??= genToTypedRow(cols, false, false);
-			return _toArr;
-		};
+		const _toObjSGen = () => genToTypedRow(cols.map(col => ({
+			...col,
+			type: 's',
+			repl: { ...col.repl, empty: void 0 },
+		})), true);
 
-		const stringArrs = gen(initRows, addRow, _toStrGen);
-
-		const stringObjs = gen(initRows, addRow, () => {
-			_toObjS ??= genToTypedRow(cols.map(col => ({
-				...col,
-				type: 's',
-				repl: {
-					...col.repl,
-					empty: void 0,
-				}
-			})), true, false);
-
-			return _toObjS;
-		});
-
-		const typedArrs = gen(initRows, addRow, _toArrGen);
-
-		const typedObjs = gen(initRows, addRow, () => {
-			_toObj ??= genToTypedRow(cols, true, false);
-			return _toObj;
-		});
-
-		const typedDeep = gen(initRows, addRow, () => {
-			_toDeep ??= genToTypedRow(cols, true, true);
-			return _toDeep;
-		});
-
-		const typedCols = gen(initCols, addCol, _toArrGen);
-
-		const stringCols = gen(initCols, addCol, _toStrGen);
+		const stringArrs = gen(_toStrGen);
 
 		return {
 			schema,
-
 			stringArrs,
-			stringObjs,
-			stringCols,
-
-			typedArrs,
-			typedObjs,
-			typedDeep,
-			typedCols,
+			stringObjs: gen(_toObjSGen),
+			stringCols: gen(_toStrGen, true),
+			typedArrs: gen(_toArrGen),
+			typedObjs: gen(() => genToTypedRow(cols, true)),
+			typedDeep: gen(() => genToTypedRow(cols, true, true)),
+			typedCols: gen(_toArrGen, true),
 
 			chunk(csvStr, parse = stringArrs, cb = accum) {
 				streamParse ??= parse;
 				streamCb    ??= cb;
 
-				streamState = 1;
+				streaming = true;
 				streamParse(prevUnparsed + csvStr, streamCb);
 			},
 			end() {
-				streamState = 2;
+				streaming = false;
 				let out = streamParse(prevUnparsed, streamCb);
 				reset();
 				return out;
@@ -402,10 +337,40 @@ var uDSV = (function (exports) {
 		};
 	}
 
+	// With at most 15 digits, the integer numerator and decimal scale are both exact.
+	// Keep other spellings as strings for replacements and native number conversion.
+	function readValue(str, start, end, num, trim) {
+		if (num && end - start <= 15) {
+			let neg = str.charCodeAt(start) === 45;
+			let first = neg ? start + 1 : start;
+			let n = 0, scale = 0;
+			let i = first;
+
+			for (; i < end; i++) {
+				let c = str.charCodeAt(i);
+
+				if (c >= 48 && c <= 57) {
+					n = n * 10 + (c - 48);
+					scale *= 10;
+				}
+				else if (c === 46 && !scale && i > first)
+					scale = 1;
+				else
+					break;
+			}
+
+			if (i === end && i > first)
+				return (neg ? -n : n) / (scale || 1);
+		}
+
+		let s = str.slice(start, end);
+		return trim ? s.trim() : s;
+	}
+
 	// todo: allow schema to have col.skip: true
 	// _maxCols is cols estimated by simple delimiter detection and split()
-	// returns [unparsed tail, shouldHalt]
-	function parse(csvStr, schema, skip = 0, each = () => true, withEOF = true, _maxCols, reuseRow = false) {
+	// returns the unparsed tail, or false if the callback stopped parsing
+	function parse(csvStr, schema, skip, each, withEOF, _maxCols, reuseRow, nums) {
 		csvStr = stripBOM(csvStr);
 
 		let {
@@ -425,11 +390,7 @@ var uDSV = (function (exports) {
 
 		let numCols = _maxCols ?? schema.cols.length;
 
-		// uses a slower regexp path for schema probing
-		let _probe = _maxCols != null;
-
 		let rowDelimLen = rowDelim.length;
-		let colDelimLen = colDelim.length;
 
 		let colEnclChar  = colEncl.charCodeAt(0);
 		let escEnclChar  = escEncl.charCodeAt(0);
@@ -437,81 +398,60 @@ var uDSV = (function (exports) {
 		let colDelimChar = colDelim.charCodeAt(0);
 		let spaceChar    = 32;
 
-		let out = ['', false];
-
 		let pos = 0;
 		let endPos = csvStr.length - 1;
 		let linePos = 0;
 
-		let rowTpl = Array(numCols).fill('');
-		let row = rowTpl.slice();
-
-		let colIdx = 0;
+		let row = Array(numCols);
 		let lastColIdx = numCols - 1;
 
 		if (colEncl === '') {
-			while (pos <= endPos) {
-				if (colIdx === lastColIdx) {
-					let pos2 = csvStr.indexOf(rowDelim, pos);
-
-					if (pos2 === -1) {
-						if (!withEOF)
-							break;
-
-						pos2 = endPos + 1;
-					}
-
-					let s = csvStr.slice(pos, pos2);
-					row[colIdx] = trim ? s.trim() : s;
-
-					if (--skip < 0) {
-						if (each(row) === false) {
-							// if caller indicates an early exit, we dont return the unparsed tail
-							out[1] = true;
-							return out;
-						}
-					}
-
-					if (!reuseRow)
-						row = rowTpl.slice();
-					colIdx = 0;
-					pos = pos2 + rowDelimLen;
+			rows: while (pos <= endPos) {
+				if (lastColIdx > 0 && csvStr.charCodeAt(pos) === rowDelimChar) {
+					pos += rowDelimLen;
 					linePos = pos;
+					continue;
 				}
-				else {
-					// empty line
-					if (colIdx === 0 && csvStr.charCodeAt(pos) === rowDelimChar) {
-						pos += rowDelimLen;
-						// TODO: callback here!
-					}
-					else {
-						let pos2 = csvStr.indexOf(colDelim, pos);
 
-						if (pos2 === -1 && !withEOF)
-							break;
+				for (let i = 0; i < lastColIdx; i++) {
+					let end = csvStr.indexOf(colDelim, pos);
+					if (end === -1)
+						break rows;
 
-						let s = csvStr.slice(pos, pos2);
-						row[colIdx++] = trim ? s.trim() : s;
-						pos = pos2 + colDelimLen;
-					}
+					row[i] = readValue(csvStr, pos, end, nums?.[i], trim);
+					pos = end + colDelim.length;
 				}
+
+				let end = csvStr.indexOf(rowDelim, pos);
+				if (end === -1) {
+					if (!withEOF)
+						break;
+
+					end = endPos + 1;
+				}
+
+				row[lastColIdx] = readValue(csvStr, pos, end, nums?.[lastColIdx], trim);
+
+				if (--skip < 0 && each(row) === false)
+					return false;
+
+				if (!reuseRow)
+					row = Array(numCols);
+
+				pos = end + rowDelimLen;
+				linePos = pos;
 			}
 
-			if (withEOF && colIdx > 0 && colIdx === lastColIdx && --skip < 0) {
-				row[colIdx] = '';
-				each(row);
-			}
-
-			out[0] = !withEOF ? csvStr.slice(linePos) : '';
-			return out;
+			return withEOF ? '' : csvStr.slice(linePos);
 		}
 
-		// should this be * to handle ,, ?
-		const takeToCommaOrEOL = _probe ? new RegExp(`[^${colDelim}${rowDelim}]+`, 'my') : null;
+		// While probing the schema the last column isn't known yet.
+		const takeToCommaOrEOL = _maxCols ? new RegExp(`[^${colDelim}${rowDelim}]+`, 'my') : null;
 
 		// Look ahead for a doubled quote, or back for a custom escape.
 		const doubled = colEnclChar === escEnclChar;
 		const escOffset = doubled ? 1 : -1;
+		let colIdx = 0;
 		let v = '';
 
 		while (pos <= endPos) {
@@ -534,8 +474,7 @@ var uDSV = (function (exports) {
 					break;
 				}
 
-				let s = csvStr.slice(start, end);
-				v = v === '' ? s : v + s;
+				v = v === '' ? readValue(csvStr, start, end, nums?.[colIdx]) : v + csvStr.slice(start, end);
 				pos = end + 1;
 			}
 			else if (c === rowDelimChar && colIdx === 0) {
@@ -550,7 +489,7 @@ var uDSV = (function (exports) {
 					continue;
 				}
 
-				if (_probe) {
+				if (takeToCommaOrEOL) {
 					takeToCommaOrEOL.lastIndex = pos;
 					v = takeToCommaOrEOL.exec(csvStr)[0];
 					pos += v.length;
@@ -560,8 +499,7 @@ var uDSV = (function (exports) {
 					if (end === -1)
 						end = endPos + 1;
 
-					let s = csvStr.slice(pos, end);
-					v = trim ? s.trim() : s;
+					v = readValue(csvStr, pos, end, nums?.[colIdx], trim);
 					pos = end;
 				}
 			}
@@ -579,22 +517,21 @@ var uDSV = (function (exports) {
 
 			if (c === rowDelimChar) {
 				if (colIdx < numCols) {
-					if (_probe && linePos === 0) {
+					if (_maxCols && linePos === 0) {
 						numCols = colIdx;
 						lastColIdx = numCols - 1;
-						row.length = rowTpl.length = numCols;
+						row.length = numCols;
 					}
-					else if (reuseRow)
+					else
 						row.fill('', colIdx);
 				}
 
-				if (--skip < 0 && each(row) === false) {
-					out[1] = true;
-					return out;
-				}
+				if (--skip < 0 && each(row) === false)
+					return false;
 
 				if (!reuseRow || colIdx > numCols)
-					row = rowTpl.slice();
+					row = Array(numCols);
+
 				colIdx = 0;
 				pos += rowDelimLen - 1;
 				linePos = pos;
@@ -608,8 +545,7 @@ var uDSV = (function (exports) {
 				each(row);
 		}
 
-		out[0] = !withEOF ? csvStr.slice(linePos) : '';
-		return out;
+		return withEOF ? '' : csvStr.slice(linePos);
 	}
 
 	exports.inferSchema = inferSchema;

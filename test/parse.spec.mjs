@@ -583,6 +583,47 @@ test('all-string rows can be retained by outputs and callbacks', () => {
     }
 });
 
+test('numeric fields match native conversion without changing raw strings', () => {
+    const values = [
+        '0', '-0', '-0.00', '007', '12.', '0.0000000000001', '123456789.87654',
+        '999999999999999', '9007199254740993', '1.234567890123456789',
+        '+1', '.3', '-.3', '3.1e-5', '0x10', ' 3 ', 'Infinity', '-', '.', '1.2.3',
+        '', 'NaN', 'null', 'NULL',
+    ];
+    const rows = values.map(s => [s, s, s]);
+    const schema = inferSchema('a,b,c\n1,2,3');
+    schema.cols[1].parse = s => [typeof s, s];
+    schema.cols[1].repl.empty = undefined;
+    schema.cols[2].repl = { empty: -1, NaN: -2, null: -3 };
+    const parser = initParser(schema);
+    const expected = parser.typedArrs(rows);
+
+    for (const quoted of [false, true]) {
+        const csv = 'a,b,c\n' + rows.map(([a, b, c]) => quoted ? `"${a}",${b},"${c}"` : `${a},${b},${c}`).join('\n');
+        assert.deepEqual(parser.typedArrs(csv), expected);
+        assert.deepEqual(parser.typedObjs(csv), parser.typedObjs(rows));
+        assert.deepEqual(parser.typedCols(csv), parser.typedCols(rows));
+        assert.deepEqual(parser.stringArrs(csv), rows);
+        assert.deepEqual(parser.stringCols(csv), [values, values, values]);
+        assert.deepEqual(parser.stringObjs(csv), parser.stringObjs(rows));
+    }
+});
+
+test('string tuples stay independent across repeated calls and streaming', () => {
+    const csv = 'a,b\n1,2\n1,2';
+    const parser = initParser(inferSchema(csv));
+    const rows = parser.stringArrs(csv);
+    rows[0][0] = 'changed';
+    assert.deepEqual(rows[1], ['1', '2']);
+    parser.chunk('a,b\n1,');
+    parser.chunk('2\n1,2');
+    const streamed = parser.end();
+    const again = parser.stringArrs(csv);
+    assert.deepEqual(streamed, [['1', '2'], ['1', '2']]);
+    assert.deepEqual(again, streamed);
+    assert.equal(new Set([...rows, ...streamed, ...again]).size, 6);
+});
+
 test('typed arrs', (t) => {
     const csvStr = `a,b,c\n1,2,3\n4,5,6`;
 
@@ -743,6 +784,28 @@ test('typed cols (from string arrs)', (t) => {
         [2,5],
         [3,6],
     ]);
+});
+
+test('typed columns alternate between direct writes and retained callback rows', () => {
+    const csv = 'a,b\n1,"-0.25"\n2,3.4\n3,5';
+    const parser = initParser(inferSchema(csv));
+    const expected = [[1, 2, 3], [-0.25, 3.4, 5]];
+    assert.deepEqual(parser.typedCols(csv), expected);
+
+    const saved = [];
+    const filtered = parser.typedCols(csv, (row, buf, append) => {
+        saved.push(row);
+        append(buf, row);
+        return row[0] < 2;
+    });
+    assert.deepEqual(saved, [[1, -0.25], [2, 3.4]]);
+    assert.deepEqual(filtered, [[1, 2], [-0.25, 3.4]]);
+
+    for (let i = csv.indexOf('\n') + 1; i < csv.length; i++) {
+        parser.chunk(csv.slice(0, i), parser.typedCols);
+        parser.chunk(csv.slice(i));
+        assert.deepEqual(parser.end(), expected);
+    }
 });
 
 test('typed objs (deep [0])', (t) => {
