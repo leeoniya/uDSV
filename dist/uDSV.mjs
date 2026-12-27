@@ -484,8 +484,12 @@ function parse(csvStr, schema, skip = 0, each = () => true, withEOF = true, _max
 				else {
 					let pos2 = csvStr.indexOf(colDelim, pos);
 
-					if (pos2 === -1 && !withEOF)
-						break;
+					if (pos2 === -1) {
+						if (!withEOF)
+							break;
+
+						pos2 = endPos + 1;
+					}
 
 					let s = csvStr.slice(pos, pos2);
 					row[colIdx++] = trim ? s.trim() : s;

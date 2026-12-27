@@ -1047,6 +1047,20 @@ test('semi separated values', (t) => {
     ]);
 });
 
+test('unquoted short final row without trailing row delim', (t) => {
+    const csvStr = `a,b\n1,2\n3`;
+
+    let schema = inferSchema(csvStr);
+    let parser = initParser(schema);
+
+    let rows = parser.stringArrs(csvStr);
+
+    assert.deepEqual(rows, [
+        ['1','2'],
+        ['3',''],
+    ]);
+});
+
 test('typed boolean & object keys injection guard', (t) => {
     const csvStr = `bool,"; a < b "" \\"" = {}"\ntrue,TRUE`;
 
