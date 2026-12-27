@@ -1103,29 +1103,32 @@ test('repl injection guard', (t) => {
     }
 });
 
-test('generated converters reject replacement arrays', () => {
-    const csvStr = `a,b\n1,2`;
-    for (const key of ['empty', 'null', 'NaN']) {
-        const schema = inferSchema(csvStr);
-        schema.cols[1].repl[key] = ['7'];
-        const parser = initParser(schema);
+test('generated converters ignore replacement arrays', () => {
+    const csvStr = `a,b,c\n1,2,3\n,null,NaN`;
+    const schema = inferSchema(csvStr);
+    schema.cols[0].repl.empty = ['7'];
+    schema.cols[1].repl.null = ['8'];
+    schema.cols[2].repl.NaN = ['9'];
 
-        for (const method of ['typedArrs', 'typedCols', 'typedObjs', 'typedDeep'])
-            assert.throws(() => parser[method](csvStr), TypeError);
-
-        if (key === 'null')
-            assert.throws(() => parser.stringObjs(csvStr), TypeError);
-    }
+    const parser = initParser(schema);
+    assert.deepEqual(parser.typedArrs(csvStr)[1], [0, NaN, NaN]);
+    assert.deepEqual(parser.typedCols(csvStr), [[1, 0], [2, NaN], [3, NaN]]);
+    assert.deepEqual(parser.typedObjs(csvStr)[1], {a: 0, b: NaN, c: NaN});
+    assert.deepEqual(parser.typedDeep(csvStr)[1], {a: 0, b: NaN, c: NaN});
+    assert.deepEqual(parser.stringObjs(csvStr)[1], {a: '', b: 'null', c: 'NaN'});
 });
 
-test('invalid replacements are rejected without coercion', () => {
-    const csvStr = `a,b\n1,`;
+test('invalid replacements skip coercion and preserve other replacements', () => {
+    const csvStr = `a,b\n1,\n2,null`;
     const schema = inferSchema(csvStr);
+    const col = schema.cols[1];
+    col.parse = str => [str];
+    col.repl.null = false;
     const obj = {toString() { assert.fail('unexpected coercion'); }};
 
     for (const value of [obj, new String('7'), () => 7, 7n, Symbol()]) {
-        schema.cols[1].repl.empty = value;
-        assert.throws(() => initParser(schema).typedArrs(csvStr), TypeError);
+        col.repl.empty = value;
+        assert.deepEqual(initParser(schema).typedArrs(csvStr), [[1, ['']], [2, false]]);
     }
 });
 

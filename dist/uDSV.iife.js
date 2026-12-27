@@ -1,5 +1,5 @@
 /**
-* Copyright (c) 2025, Leon Sorokin
+* Copyright (c) 2026, Leon Sorokin
 * All rights reserved. (MIT Licensed)
 *
 * uDSV.js
@@ -90,7 +90,17 @@ var uDSV = (function (exports) {
 	}
 
 	const toJSON = JSON.stringify;
-	const onlyStrEsc = v => typeof v === 'string' ? toJSON(v) : v;
+
+	function replExpr(v) {
+		if (v === null || typeof v === 'boolean')
+			return v;
+		if (typeof v === 'number')
+			return Object.is(v, -0) ? '-0' : v;
+		if (typeof v === 'string')
+			return toJSON(v);
+
+		return void 0;
+	}
 
 	function getValParseExpr(ci, col) {
 		let { type, parse, repl } = col;
@@ -98,19 +108,26 @@ var uDSV = (function (exports) {
 		let rv = `r[${ci}]`;
 
 		let parseExpr =
-		    parse   !=  null      ? `c[${ci}].parse(${rv})`                             :
-			type    === T_DATE    ? `new Date(${rv})`                                   :
-			type    === T_TIME    ? `Date.parse(${rv})`                                 :
-			type    === T_JSON    ? `JSON.parse(${rv})`                                 :
-			type    === T_NUMBER  ? `+${rv}`                                            :
-			type[0] === T_BOOLEAN ? `${rv} === ${toJSON(type.slice(2))} ? true : false` :
+			parse   !=  null      ? `c[${ci}].parse(${rv})`              :
+			type    === T_DATE    ? `new Date(${rv})`                    :
+			type    === T_TIME    ? `Date.parse(${rv})`                  :
+			type    === T_JSON    ? `JSON.parse(${rv})`                  :
+			type    === T_NUMBER  ? `+${rv}`                             :
+			type[0] === T_BOOLEAN ? `${rv} === ${toJSON(type.slice(2))}` :
 			rv;
 
-		let nanExpr   = repl.NaN   !== void 0 && type === T_NUMBER ? `${rv} === 'NaN' ? ${onlyStrEsc(repl.NaN)} : `                       : '';
-		let nullExpr  = repl.null  !== void 0                      ? `${rv} === 'null' || ${rv} === 'NULL' ? ${onlyStrEsc(repl.null)} : ` : '';
-		let emptyExpr = repl.empty !== void 0                      ? `${rv} === '' ? ${onlyStrEsc(repl.empty)} : `                        : '';
+		let nan   = type === T_NUMBER ? replExpr(repl.NaN) : void 0;
+		let nil   = replExpr(repl.null);
+		let empty = replExpr(repl.empty);
 
-		return `${emptyExpr} ${nullExpr} ${nanExpr} ${parseExpr}`;
+		if (nan !== void 0)
+			parseExpr = `${rv} === 'NaN' ? ${nan} : ${parseExpr}`;
+		if (nil !== void 0)
+			parseExpr = `${rv} === 'null' || ${rv} === 'NULL' ? ${nil} : ${parseExpr}`;
+		if (empty !== void 0)
+			parseExpr = `${rv} === '' ? ${empty} : ${parseExpr}`;
+
+		return parseExpr;
 	}
 
 	const segsRe = /\w+(?:\[|\]?[\.\[]?|$)/gm;
@@ -158,9 +175,9 @@ var uDSV = (function (exports) {
 				buf = objs ? '{' : '[';
 
 				cols.forEach((col, ci) => {
-					buf += objs ? `${toJSON(col.name)}:` : '';
-					let parseVal = getValParseExpr(ci, col);
-					buf += `${parseVal},`;
+					if (objs)
+						buf += toJSON(col.name) + ':';
+					buf += getValParseExpr(ci, col) + ',';
 				});
 
 				buf += objs ? '}' : ']';

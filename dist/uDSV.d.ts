@@ -43,6 +43,8 @@ export type SchemaColumnType =
 | /** Boolean_Yes */  'b:Yes'
 | /** Boolean_YES */  'b:YES';
 
+type Replacement = string | number | boolean | null | undefined;
+
 export interface SchemaColumn {
 	/** column name */
 	name: string;
@@ -53,13 +55,13 @@ export interface SchemaColumn {
 	/** special value replacements (undefined = don't replace) */
 	repl: {
 		/** empty strings */
-		empty: any;  // null
+		empty: Replacement;  // null
 
 		/** 'null' strings */
-		null: any;   // undefined
+		null: Replacement;   // undefined
 
 		/** 'NaN' strings (only applies when type: number) */
-		NaN: any;    // undefined
+		NaN: Replacement;    // undefined
 	};
 
 	parse?: (str: string) => any;

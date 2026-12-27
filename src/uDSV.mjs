@@ -89,11 +89,11 @@ function replExpr(v) {
 	if (typeof v === 'string')
 		return toJSON(v);
 
-	throw new TypeError('Invalid repl value');
+	return void 0;
 }
 
 function getValParseExpr(ci, col) {
-	let { type, parse, repl: { empty, null: nil, NaN: nan } } = col;
+	let { type, parse, repl } = col;
 
 	let rv = `r[${ci}]`;
 
@@ -106,12 +106,16 @@ function getValParseExpr(ci, col) {
 		type[0] === T_BOOLEAN ? `${rv} === ${toJSON(type.slice(2))}` :
 		rv;
 
-	if (nan !== void 0 && type === T_NUMBER)
-		parseExpr = `${rv} === 'NaN' ? ${replExpr(nan)} : ${parseExpr}`;
+	let nan   = type === T_NUMBER ? replExpr(repl.NaN) : void 0;
+	let nil   = replExpr(repl.null);
+	let empty = replExpr(repl.empty);
+
+	if (nan !== void 0)
+		parseExpr = `${rv} === 'NaN' ? ${nan} : ${parseExpr}`;
 	if (nil !== void 0)
-		parseExpr = `${rv} === 'null' || ${rv} === 'NULL' ? ${replExpr(nil)} : ${parseExpr}`;
+		parseExpr = `${rv} === 'null' || ${rv} === 'NULL' ? ${nil} : ${parseExpr}`;
 	if (empty !== void 0)
-		parseExpr = `${rv} === '' ? ${replExpr(empty)} : ${parseExpr}`;
+		parseExpr = `${rv} === '' ? ${empty} : ${parseExpr}`;
 
 	return parseExpr;
 }

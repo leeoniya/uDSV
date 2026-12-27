@@ -191,8 +191,7 @@ let typedObjs = parser.typedObjs(stringArrs);
 ```
 
 Column replacements (`repl.empty`, `repl.null`, and `repl.NaN`) accept strings, numbers, booleans, or `null`.
-Set a replacement to `undefined` to pass the original string to the column parser instead.
-If a converter uses an unsupported replacement type, uDSV throws a `TypeError` when it builds that converter.
+If a replacement is `undefined` or has an unsupported type, uDSV ignores it and passes the original string to the column parser.
 
 For arrays, objects, or other custom values, use a column parser:
 
