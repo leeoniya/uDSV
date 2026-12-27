@@ -31,10 +31,10 @@ module.exports = {
   repo: 'https://github.com/mholt/PapaParse',
   load: async () => {
     const { default: Papa } = await import('papaparse');
-    const { default: flat } = await import('flat');
+    const { unflatten } = await import('flat');
 
     return (csvStr, path) => new Promise(res => {
-      let deep = Papa.parse(csvStr, { header: true, transform }).data.map(flat.unflatten);
+      let deep = Papa.parse(csvStr, { header: true, transform }).data.map(unflatten);
       res(deep);
     });
   },

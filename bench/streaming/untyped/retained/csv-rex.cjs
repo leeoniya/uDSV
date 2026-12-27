@@ -1,19 +1,18 @@
 module.exports = {
-  name: 'csv-rex (stream)',
-  repo: 'https://github.com/willfarrell/csv-rex',
+  name: '@datastream/csv (stream)',
+  repo: 'https://github.com/willfarrell/datastream/tree/main/packages/csv',
   load: async () => {
     const { createReadStream } = await import('node:fs');
     const { pipejoin, streamToArray } = await import('@datastream/core');
-    const { csvParseStream } = await import('@datastream/csv');
+    const { csvDetectDelimitersStream, csvParseStream } = await import('@datastream/csv');
 
-    return (csvStr, path) => new Promise(res => {
-      const streams = [
+    return (csvStr, path) => {
+      const detect = csvDetectDelimitersStream();
+      return streamToArray(pipejoin([
         createReadStream(path),
-        csvParseStream({ header: false }),
-      ];
-
-      const stream = pipejoin(streams);
-      streamToArray(stream).then(res);
-    });
+        detect,
+        csvParseStream({ newlineChar: () => detect.result().value.newlineChar }),
+      ]));
+    };
   },
 };

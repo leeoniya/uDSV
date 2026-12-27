@@ -198,6 +198,7 @@ let FAST_PARSER_NAMES_RE = new RegExp([
   'csv42',
   'but-csv',
   'csv-rex',
+  '@datastream/csv',
   'achilles-csv-parser',
   'ACsv',
 ].join('|'));

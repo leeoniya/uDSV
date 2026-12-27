@@ -1,23 +1,20 @@
 const fs = require('fs');
 
 module.exports = {
-    name: 'tiddlycsv (stream)',
-    repo: 'https://github.com/samthor/tiddlycsv',
-    load: async () => {
-      const { streamCSVChunk } = await import('tiddlycsv');
+  name: 'tiddlycsv (stream)',
+  repo: 'https://github.com/samthor/tiddlycsv',
+  load: async () => {
+    const { buildCSVChunkStreamer } = await import('tiddlycsv');
 
-      return (async (csvStr, path) => {
-        const file = fs.createReadStream(path);
-        const csvStream = streamCSVChunk(file.iterator());
-        let rows = [];
+    return async (csvStr, path) => {
+      const parse = buildCSVChunkStreamer();
+      const rows = [];
 
-        for await(const chunk of csvStream)
-            rows.push(...chunk);
+      for await (const chunk of fs.createReadStream(path, 'utf8'))
+        rows.push(...parse(chunk));
 
-        return rows;
-      })
-    },
-    // countRows: (result) => {
-    //     console.log(result);
-    // },
-  };
+      rows.push(...parse('', true));
+      return rows;
+    };
+  },
+};
