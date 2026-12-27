@@ -130,8 +130,12 @@ function getValParseExpr(ci, col) {
 }
 
 const segsRe = /\w+(?:\[|\]?[\.\[]?|$)/gm;
+const identity = row => row;
 
 function genToTypedRow(cols, objs = false, deep = false) {
+	if (!objs && cols.every(c => c.type === T_STRING))
+		return identity;
+
 	let buf = '';
 
 	if (objs && deep) {
@@ -168,19 +172,15 @@ function genToTypedRow(cols, objs = false, deep = false) {
 		buf = toJSON(tplObj).replace(/"¦(\d+)¦"/g, (m, ci) => getValParseExpr(+ci, cols[+ci]));
 	}
 	else {
-		if (!objs && cols.every(c => c.type === T_STRING))
-			buf = 'r';
-		else {
-			buf = objs ? '{' : '[';
+		buf = objs ? '{' : '[';
 
-			cols.forEach((col, ci) => {
-				if (objs)
-					buf += toJSON(col.name) + ':';
-				buf += getValParseExpr(ci, col) + ',';
-			});
+		cols.forEach((col, ci) => {
+			if (objs)
+				buf += toJSON(col.name) + ':';
+			buf += getValParseExpr(ci, col) + ',';
+		});
 
-			buf += objs ? '}' : ']';
-		}
+		buf += objs ? '}' : ']';
 	}
 
 	return new Function('c', `return r => (${buf});`)(cols);
@@ -264,7 +264,6 @@ function inferSchema(csvStr, opts, maxRows) {
 function initParser(schema) {
 	let { skip, cols } = schema;
 
-	let _toStr = null;
 	let _toArr = null;
 	let _toObj = null;
 	let _toDeep = null;
@@ -320,8 +319,11 @@ function initParser(schema) {
 					}
 				}
 			}
-			else
-				[prevUnparsed, halted] = parse(csvStr, schema, _skip, row => cb(convertRow(row), out, accAppend), withEOF);
+			else {
+				// Only reuse the raw row when neither the output nor a callback can retain it.
+				let reuseRow = convertRow !== identity || (cb === accum && accAppend === addCol);
+				[prevUnparsed, halted] = parse(csvStr, schema, _skip, row => cb(convertRow(row), out, accAppend), withEOF, null, reuseRow);
+			}
 
 			if (halted && streamState !== 0)
 				reset();
@@ -333,9 +335,7 @@ function initParser(schema) {
 		};
 	}
 
-	const _toStrGen = () => {
-		_toStr ??= row => row;
-		return _toStr;	};
+	const _toStrGen = () => identity;
 
 	const _toArrGen = () => {
 		_toArr ??= genToTypedRow(cols, false, false);
@@ -404,7 +404,7 @@ function initParser(schema) {
 // todo: allow schema to have col.skip: true
 // _maxCols is cols estimated by simple delimiter detection and split()
 // returns [unparsed tail, shouldHalt]
-function parse(csvStr, schema, skip = 0, each = () => true, withEOF = true, _maxCols) {
+function parse(csvStr, schema, skip = 0, each = () => true, withEOF = true, _maxCols, reuseRow = false) {
 	csvStr = stripBOM(csvStr);
 
 	let {
@@ -421,8 +421,6 @@ function parse(csvStr, schema, skip = 0, each = () => true, withEOF = true, _max
 
 	colEncl ??= csvStr.indexOf(quote) > -1 ? quote : ''; 	// TODO: detect single quotes?
 	escEncl ??= colEncl;
-
-	let replEsc = `${escEncl}${colEncl}`;
 
 	let numCols = _maxCols ?? schema.cols.length;
 
@@ -449,7 +447,6 @@ function parse(csvStr, schema, skip = 0, each = () => true, withEOF = true, _max
 
 	let colIdx = 0;
 	let lastColIdx = numCols - 1;
-	let filledColIdx = -1;
 
 	if (colEncl === '') {
 		while (pos <= endPos) {
@@ -474,9 +471,9 @@ function parse(csvStr, schema, skip = 0, each = () => true, withEOF = true, _max
 					}
 				}
 
-				row = rowTpl.slice();
+				if (!reuseRow)
+					row = rowTpl.slice();
 				colIdx = 0;
-				filledColIdx = -1;
 				pos = pos2 + rowDelimLen;
 				linePos = pos;
 			}
@@ -489,21 +486,20 @@ function parse(csvStr, schema, skip = 0, each = () => true, withEOF = true, _max
 				else {
 					let pos2 = csvStr.indexOf(colDelim, pos);
 
-					if (pos2 === -1) {
-						if (!withEOF)
-							break;
-					}
+					if (pos2 === -1 && !withEOF)
+						break;
 
 					let s = csvStr.slice(pos, pos2);
-					row[colIdx] = trim ? s.trim() : s;
+					row[colIdx++] = trim ? s.trim() : s;
 					pos = pos2 + colDelimLen;
-					filledColIdx = colIdx++;
 				}
 			}
 		}
 
-		if (--skip < 0 && withEOF && colIdx === lastColIdx && filledColIdx > -1)
+		if (withEOF && colIdx > 0 && colIdx === lastColIdx && --skip < 0) {
+			row[colIdx] = '';
 			each(row);
+		}
 
 		out[0] = !withEOF ? csvStr.slice(linePos) : '';
 		return out;
@@ -512,231 +508,106 @@ function parse(csvStr, schema, skip = 0, each = () => true, withEOF = true, _max
 	// should this be * to handle ,, ?
 	const takeToCommaOrEOL = _probe ? new RegExp(`[^${colDelim}${rowDelim}]+`, 'my') : null;
 
-	// 0 = no
-	// 1 = unquoted
-	// 2 = quoted
-	let inCol = 0;
-
+	// Look ahead for a doubled quote, or back for a custom escape.
+	const doubled = colEnclChar === escEnclChar;
+	const escOffset = doubled ? 1 : -1;
 	let v = '';
-	let c = 0;
-
-	let pos0 = pos;
 
 	while (pos <= endPos) {
+		let c = csvStr.charCodeAt(pos);
+
+		if (c === colEnclChar) {
+			let start = pos + 1;
+			let end = csvStr.indexOf(colEncl, start);
+
+			// Drop each escape and keep the literal quote at the start of the next span.
+			while (end !== -1 && csvStr.charCodeAt(end + escOffset) === escEnclChar) {
+				let esc = doubled ? end : end - 1;
+				v += csvStr.slice(start, esc);
+				start = esc + 1;
+				end = csvStr.indexOf(colEncl, start + 1);
+			}
+
+			if (end === -1) {
+				v = '';
+				break;
+			}
+
+			let s = csvStr.slice(start, end);
+			v = v === '' ? s : v + s;
+			pos = end + 1;
+		}
+		else if (c === rowDelimChar && colIdx === 0) {
+			pos += rowDelimLen;
+			linePos = pos;
+			continue;
+		}
+		else if (c !== colDelimChar && c !== rowDelimChar) {
+			if (trim && c === spaceChar) {
+				while (c === spaceChar)
+					c = csvStr.charCodeAt(++pos);
+				continue;
+			}
+
+			if (_probe) {
+				takeToCommaOrEOL.lastIndex = pos;
+				v = takeToCommaOrEOL.exec(csvStr)[0];
+				pos += v.length;
+			}
+			else {
+				let end = csvStr.indexOf(colIdx === lastColIdx ? rowDelim : colDelim, pos);
+				if (end === -1)
+					end = endPos + 1;
+
+				let s = csvStr.slice(pos, end);
+				v = trim ? s.trim() : s;
+				pos = end;
+			}
+		}
+
+		if (pos > endPos)
+			break;
+
 		c = csvStr.charCodeAt(pos);
+		if (c !== colDelimChar && c !== rowDelimChar)
+			continue;
 
-		if (inCol === 0) {
-			if (c === colEnclChar) {
-				inCol = 2;
-				pos += 1;
-				pos0 = pos;
+		row[colIdx++] = v;
+		v = '';
+		pos++;
 
-				if (pos > endPos)
-					break;
-
-				c = csvStr.charCodeAt(pos);
-			}
-			else if (c === colDelimChar || c === rowDelimChar) {
-				// PUSH MACRO START
-				if (c === rowDelimChar && colIdx === 0) {
-					pos += rowDelimLen;
-					// TODO: callback here!
-					continue;
+		if (c === rowDelimChar) {
+			if (colIdx < numCols) {
+				if (_probe && linePos === 0) {
+					numCols = colIdx;
+					lastColIdx = numCols - 1;
+					row.length = rowTpl.length = numCols;
 				}
-
-				row[colIdx] = v;
-				filledColIdx = colIdx;
-				colIdx += 1;
-
-				pos += 1;
-				v = '';
-
-				if (c === rowDelimChar) {
-					if (_probe && filledColIdx < lastColIdx && linePos === 0) {
-						row.length = rowTpl.length = filledColIdx + 1;
-						lastColIdx = filledColIdx;
-					}
-
-					if (--skip < 0) {
-						if (each(row) === false) {
-							// if caller indicates an early exit, we dont return the unparsed tail
-							out[1] = true;
-							return out;
-						}
-					}
-
-					row = rowTpl.slice();
-					colIdx = 0;
-					filledColIdx = -1;
-					pos += rowDelimLen - 1;
-					linePos = pos;
-				}
-				// PUSH MACRO END
-
-				if (pos > endPos)
-					break;
-			}
-			else {
-				if (trim && c === spaceChar) {
-					while (c === spaceChar)
-						c = csvStr.charCodeAt(++pos);
-				}
-				else
-					inCol = 1;
-			}
-		}
-
-		if (inCol === 2) {
-			let shouldRep = false;
-			let posTo = 0;
-
-			while (true) {
-				if (c === colEnclChar) {
-					if (colEnclChar === escEnclChar) {
-						if (pos + 1 > endPos) { // TODO: test with chunk ending in closing ", even at EOL but not EOF
-							posTo = pos;
-							pos = endPos + 1;
-							break;
-						}
-
-						let cNext = csvStr.charCodeAt(pos + 1);
-
-						if (cNext === colEnclChar) {
-							pos += 2;
-
-							// MACRO START
-							shouldRep = true;
-							if (pos > endPos)
-								break;
-							c = csvStr.charCodeAt(pos);
-							// MACRO END
-						}
-						else {
-							inCol = 0;
-							posTo = pos;
-							pos += 1;
-							break;
-						}
-					}
-					else {
-						let cPrev = csvStr.charCodeAt(pos - 1);
-
-						if (cPrev === escEnclChar) {
-							pos += 1;
-
-							// MACRO START
-							shouldRep = true;
-							if (pos > endPos)
-								break;
-							c = csvStr.charCodeAt(pos);
-							// MACRO END
-						}
-						else {
-							inCol = 0;
-							posTo = pos;
-							pos += 1;
-							break;
-						}
-					}
-				}
-				else {
-					let pos2 = csvStr.indexOf(colEncl, pos);
-
-					if (pos2 === -1) {
-						pos = endPos + 1;
-						break;
-					}
-
-					pos = pos2;
-					c = colEnclChar;
-				}
+				else if (reuseRow)
+					row.fill('', colIdx);
 			}
 
-			if (inCol === 0 || pos > endPos) {
-				v = shouldRep ?
-					csvStr.slice(pos0, posTo).replaceAll(replEsc, colEncl) :
-					csvStr.slice(pos0, posTo);
+			if (--skip < 0 && each(row) === false) {
+				out[1] = true;
+				return out;
 			}
-		}
-		else if (inCol === 1) {
-			if (c === colDelimChar || c === rowDelimChar) {
-				// PUSH MACRO START
-				if (c === rowDelimChar && colIdx === 0) {
-					pos += rowDelimLen;
-					// TODO: callback here!
-					continue;
-				}
 
-				row[colIdx] = v;
-				filledColIdx = colIdx;
-				colIdx += 1;
-
-				pos += 1;
-				v = '';
-
-				if (c === rowDelimChar) {
-					if (_probe && filledColIdx < lastColIdx && linePos === 0) {
-						row.length = rowTpl.length = filledColIdx + 1;
-						lastColIdx = filledColIdx;
-					}
-
-					if (--skip < 0) {
-						if (each(row) === false) {
-							// if caller indicates an early exit, we dont return the unparsed tail
-							out[1] = true;
-							return out;
-						}
-					}
-
-					row = rowTpl.slice();
-					colIdx = 0;
-					filledColIdx = -1;
-					pos += rowDelimLen - 1;
-					linePos = pos;
-				}
-				// PUSH MACRO END
-
-				inCol = 0;
-			}
-			else {
-				if (_probe) {
-					takeToCommaOrEOL.lastIndex = pos;
-					let m = takeToCommaOrEOL.exec(csvStr)[0];
-					v = m;
-					pos += m.length;  // rowdelim when - 1
-				}
-				else {
-					let pos2 = csvStr.indexOf(colIdx === lastColIdx ? rowDelim : colDelim, pos);
-
-					if (pos2 === -1)
-						pos2 = endPos + 1;
-
-					let s = csvStr.slice(pos, pos2);
-					v = trim ? s.trim() : s;
-					pos = pos2;
-				}
-			}
+			if (!reuseRow || colIdx > numCols)
+				row = rowTpl.slice();
+			colIdx = 0;
+			pos += rowDelimLen - 1;
+			linePos = pos;
 		}
 	}
 
-	if (withEOF && colIdx === lastColIdx) {
+	if (withEOF && colIdx === lastColIdx && linePos <= endPos) {
 		row[colIdx] = v;
 
 		if (--skip < 0)
 			each(row);
-
-		inCol = 0;
 	}
 
-	let partial = !withEOF && (
-		inCol !== 0 ||
-		(
-			filledColIdx === -1 ? v !== '' :  // partial first col OR
-			filledColIdx < lastColIdx         // not all cols filled
-		)
-	);
-
-	out[0] = partial ? csvStr.slice(linePos) : '';
+	out[0] = !withEOF ? csvStr.slice(linePos) : '';
 	return out;
 }
 

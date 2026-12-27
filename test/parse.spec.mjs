@@ -412,6 +412,12 @@ test('single column', (t) => {
     ]);
 });
 
+test('quoted single column with a final newline', () => {
+    const csv = '"text"\n"one"\n""\n"two"\n';
+    const parser = initParser(inferSchema(csv));
+    assert.deepEqual(parser.stringArrs(csv), [['one'], [''], ['two']]);
+});
+
 test('correctness using Papa as reference', (t) => {
     for (const csvStr of [rfc4180, sensorData, earthquakes, housingPriceIndex, uszips, airports]) {
         let ref = Papa.parse(csvStr).data;
@@ -439,6 +445,21 @@ test('custom enclosure escape { esc: \'\\\' }', (t) => {
         ['a','b','c'],
         ['1','2"','3'],
     ]);
+});
+
+test('escaped quotes across chunk boundaries', () => {
+    for (const esc of ['"', '\\']) {
+        const value = '"a"",b\nc"';
+        const escaped = value.replaceAll('"', esc + '"');
+        const csv = `id,text\n1,"${escaped}"\n2,"${escaped}"`;
+        const parser = initParser(inferSchema(csv, { esc }));
+
+        for (let i = csv.indexOf('\n') + 1; i < csv.length; i++) {
+            parser.chunk(csv.slice(0, i), parser.typedArrs);
+            parser.chunk(csv.slice(i));
+            assert.deepEqual(parser.end(), [[1, value], [2, value]]);
+        }
+    }
 });
 
 test('unquoted path { trim: true }', (t) => {
@@ -537,6 +558,28 @@ test('quoted path empty col at EOF', (t) => {
             ['1','2', ''],
             ['4','5', ''],
         ]);
+    }
+});
+
+test('row conversion clears missing and empty trailing values', () => {
+    for (const csv of ['a,b,c\n1,2,3\n4,5,', 'a,b,c\n1,2,3\n"4","5"\n']) {
+        const parser = initParser(inferSchema(csv));
+        assert.deepEqual(parser.typedArrs(csv), [[1, 2, 3], [4, 5, null]]);
+        assert.deepEqual(parser.stringCols(csv), [['1', '4'], ['2', '5'], ['3', '']]);
+    }
+});
+
+test('all-string rows can be retained by outputs and callbacks', () => {
+    for (const csv of ['a,b\nfoo,bar\nbaz,qux', 'a,b\n"foo",bar\nbaz,"qux"']) {
+        const parser = initParser(inferSchema(csv));
+        const expected = [['foo', 'bar'], ['baz', 'qux']];
+        assert.deepEqual(parser.typedArrs(csv), expected);
+
+        for (const parse of [parser.stringCols, parser.typedCols]) {
+            const rows = [];
+            parse(csv, row => rows.push(row));
+            assert.deepEqual(rows, expected);
+        }
     }
 });
 
