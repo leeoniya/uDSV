@@ -1103,6 +1103,52 @@ test('repl injection guard', (t) => {
     }
 });
 
+test('generated converters reject replacement arrays', () => {
+    const csvStr = `a,b\n1,2`;
+    for (const key of ['empty', 'null', 'NaN']) {
+        const schema = inferSchema(csvStr);
+        schema.cols[1].repl[key] = ['7'];
+        const parser = initParser(schema);
+
+        for (const method of ['typedArrs', 'typedCols', 'typedObjs', 'typedDeep'])
+            assert.throws(() => parser[method](csvStr), TypeError);
+
+        if (key === 'null')
+            assert.throws(() => parser.stringObjs(csvStr), TypeError);
+    }
+});
+
+test('invalid replacements are rejected without coercion', () => {
+    const csvStr = `a,b\n1,`;
+    const schema = inferSchema(csvStr);
+    const obj = {toString() { assert.fail('unexpected coercion'); }};
+
+    for (const value of [obj, new String('7'), () => 7, 7n, Symbol()]) {
+        schema.cols[1].repl.empty = value;
+        assert.throws(() => initParser(schema).typedArrs(csvStr), TypeError);
+    }
+});
+
+test('numeric and boolean replacements preserve type and sign', () => {
+    const csvStr = `a,b,c\n1,2,3\n,null,NaN`;
+    const schema = inferSchema(csvStr);
+    for (const [empty, nil, nan] of [[-0, false, 1.5], [-Infinity, Infinity, NaN], [0, true, '7']]) {
+        schema.cols[0].repl.empty = empty;
+        schema.cols[1].repl.null = nil;
+        schema.cols[2].repl.NaN = nan;
+        assert.deepEqual(initParser(schema).typedArrs(csvStr)[1], [empty, nil, nan]);
+    }
+});
+
+test('undefined disables replacement before a custom parser', () => {
+    const csvStr = `id,tags\n1,\n2,a-b`;
+    const schema = inferSchema(csvStr);
+    schema.cols[1].repl.empty = undefined;
+    schema.cols[1].parse = str => str === '' ? [] : str.split('-');
+
+    assert.deepEqual(initParser(schema).typedArrs(csvStr), [[1, []], [2, ['a', 'b']]]);
+});
+
 test('strip BOM', (t) => {
     const csvStr = '\uFEFFa,b,c\n1,2,3';
 
