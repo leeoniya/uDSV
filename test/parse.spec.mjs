@@ -447,6 +447,19 @@ test('custom enclosure escape { esc: \'\\\' }', (t) => {
     ]);
 });
 
+test('mixed quoted and raw strings across chunk boundaries', () => {
+    const csv = 'id,net,place,type\n001,ak,"A, B",quake\n002,,"C""D",\n003, us ,E,other';
+    const parser = initParser(inferSchema(csv, { encl: '"' }));
+    const expected = [['001', 'ak', 'A, B', 'quake'], ['002', '', 'C"D', ''], ['003', ' us ', 'E', 'other']];
+
+    assert.deepEqual(parser.stringArrs(csv), expected);
+    for (let i = csv.indexOf('\n') + 1; i < csv.length; i++) {
+        parser.chunk(csv.slice(0, i));
+        parser.chunk(csv.slice(i));
+        assert.deepEqual(parser.end(), expected);
+    }
+});
+
 test('escaped quotes across chunk boundaries', () => {
     for (const esc of ['"', '\\']) {
         const value = '"a"",b\nc"';
@@ -808,6 +821,56 @@ test('typed columns alternate between direct writes and retained callback rows',
     }
 });
 
+test('column lengths follow the input rows only with the default collector', () => {
+    const csv = 'id,name\n1.5,a\n2.5,b\n3.5,c';
+    const parser = initParser(inferSchema(csv));
+    const rows = parser.stringArrs(csv);
+
+    for (const parse of [parser.stringCols, parser.typedCols]) {
+        const ids = parse === parser.typedCols ? [1.5, 2.5, 3.5] : ['1.5', '2.5', '3.5'];
+        const expected = [ids, ['a', 'b', 'c']];
+        assert.deepEqual(parse(rows), expected);
+        assert.deepEqual(parse([]), [[], []]);
+        assert.deepEqual(parse(rows.slice(0, 1)), [[ids[0]], ['a']]);
+
+        const seen = [];
+        const filtered = parse(rows, (row, buf, append) => {
+            seen.push(row);
+            if (row[1] === 'b') {
+                append(buf, row);
+                return false;
+            }
+        });
+        assert.deepEqual(seen, [[ids[0], 'a'], [ids[1], 'b']]);
+        assert.deepEqual(filtered, [[ids[1]], ['b']]);
+        assert.deepEqual(parse(csv), expected);
+
+        parser.chunk('id,name\n1.5,a\n2.', parse);
+        parser.chunk('5,b\n3.5,c');
+        assert.deepEqual(parser.end(), expected);
+    }
+});
+
+test('typed columns copy all-string rows without converting empty strings', () => {
+    const csv = 'a,b\nx,y\nz,\n,w';
+    const parser = initParser(inferSchema(csv));
+    const rows = parser.stringArrs(csv);
+    assert.deepEqual(parser.typedCols(rows), [['x', 'z', ''], ['y', '', 'w']]);
+});
+
+test('typed columns keep appending after a false value in the last column', () => {
+    const csv = 'id,active\n1,false\n2,true\n3,false\n4,true';
+    const parser = initParser(inferSchema(csv));
+    const expected = [[1, 2, 3, 4], [false, true, false, true]];
+
+    assert.deepEqual(parser.typedCols(csv), expected);
+    assert.deepEqual(parser.typedCols(parser.stringArrs(csv)), expected);
+
+    parser.chunk('id,active\n1,false\n2,tr', parser.typedCols);
+    parser.chunk('ue\n3,false\n4,true');
+    assert.deepEqual(parser.end(), expected);
+});
+
 test('typed objs (deep [0])', (t) => {
     const deepObjs = `
     _type,name,description,location.city,location.street,location.geo[0],location.geo[1],speed,heading,size[0],size[1],size[2],"field with , delimiter","field with "" double quote"
@@ -906,14 +969,15 @@ test('variable size chunks (incremental/streaming)', async (t) => {
 });
 
 test('chunk boundary between \\r and \\n', async (t) => {
-    const csvStr = 'a,b,c\r\n1,2,3\r\n4,5,6'
+    const csvStr = 'a,b,c\r\n1,2,3\r\n\r\n4,5,6';
 
     let schema  = inferSchema(csvStr);
     schema.skip = 0;
     let parser = initParser(schema);
     let rows = parser.stringArrs(csvStr);
 
-    let chunkSizes = [7,8,9,10,11,12,13];
+    // Sizes 13 and 15 split CRLF after the data row and the blank line.
+    let chunkSizes = [7,8,9,10,11,12,13,14,15];
 
     chunkSizes.forEach(chunkSize => {
         let chunks = chunkString(csvStr, chunkSize);
@@ -934,6 +998,23 @@ test('chunk boundary between \\r and \\n', async (t) => {
         let rowsIncr = parser2.end();
         assert.deepEqual(rowsIncr, rows);
     });
+});
+
+test('streaming waits for the LF after a quoted or empty last field', () => {
+    const chunks = ['a,b,c\r\n1,2,"3"\r', '\n4,"5",\r', '\n\r', '\n7,8,9'];
+    const parser = initParser(inferSchema(chunks.join('')));
+    const rows = [];
+
+    parser.chunk(chunks[0], parser.stringArrs, row => rows.push(row));
+    assert.equal(rows.length, 0);
+    parser.chunk(chunks[1]);
+    assert.equal(rows.length, 1);
+    parser.chunk(chunks[2]);
+    assert.equal(rows.length, 2);
+    parser.chunk(chunks[3]);
+    parser.end();
+
+    assert.deepEqual(rows, [['1', '2', '3'], ['4', '5', ''], ['7', '8', '9']]);
 });
 
 test('chunk() stringArrs should call back each row', async (t) => {

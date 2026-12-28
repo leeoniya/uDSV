@@ -149,7 +149,7 @@ var uDSV = (function (exports) {
 				let expr = getValParseExpr(ci, col);
 				return (
 					objs   ? toJSON(col.name) + ':' + expr :
-					append ? `b[${ci}].push(${expr})`      :
+					append ? `b[${ci}][i]=${expr}`         :
 					expr
 				);
 			}).join(',');
@@ -158,7 +158,7 @@ var uDSV = (function (exports) {
 				buf = objs ? `{${buf}}` : `[${buf}]`;
 		}
 
-		return new Function('c', `return (r,b) => (${buf});`)(cols);
+		return new Function('c', `return (r,b,i) => (${buf});`)(cols);
 	}
 
 	// https://www.loc.gov/preservation/digital/formats/fdd/fdd000323.shtml
@@ -264,16 +264,33 @@ var uDSV = (function (exports) {
 				let convert = direct ? (appendCols ??= genConvertRow(true)) : (convertRow ??= genConvertRow());
 
 				let _skip = buf == null ? skip : 0;
+				let fromRows = Array.isArray(csvStr);
+				let size = direct && fromRows && buf == null ? csvStr.length : 0;
+				let idx = direct && buf ? buf[0]?.length : 0;
 
-				buf ??= byCol ? cols.map(() => []) : [];
+				// V8 can reallocate a pre-sized numeric column on the first fractional value.
+				buf ??= byCol ? cols.map(c =>
+					size && (convert === identity || c.type !== T_NUMBER) ? Array(size) : []
+				) : [];
 				let out = buf;
 				let withEOF = !streaming;
 
-				let each = direct && convert !== identity ?
-					row => convert(row, out) :
-					row => cb(convert(row), out, accAppend);
+				let each;
+				if (direct && convert !== identity) {
+					// A false value in the last column must not signal an early stop.
+					each = row => { convert(row, out, idx++); };
+				}
+				else if (size) {
+					each = row => {
+						for (let i = 0; i < cols.length; i++)
+							out[i][idx] = row[i];
+						idx++;
+					};
+				}
+				else
+					each = row => cb(convert(row), out, accAppend);
 
-				if (Array.isArray(csvStr)) {
+				if (fromRows) {
 					for (let i = 0; i < csvStr.length; i++) {
 						if (each(csvStr[i]) === false) {
 							prevUnparsed = false;
@@ -386,20 +403,15 @@ var uDSV = (function (exports) {
 		// 	csvStr += rowDelim;
 
 		colEncl ??= csvStr.indexOf(quote) > -1 ? quote : ''; 	// TODO: detect single quotes?
-		escEncl ??= colEncl;
 
 		let numCols = _maxCols ?? schema.cols.length;
 
-		let rowDelimLen = rowDelim.length;
-
-		let colEnclChar  = colEncl.charCodeAt(0);
-		let escEnclChar  = escEncl.charCodeAt(0);
+		let rowDelimLen  = rowDelim.length;
 		let rowDelimChar = rowDelim.charCodeAt(0);
-		let colDelimChar = colDelim.charCodeAt(0);
-		let spaceChar    = 32;
 
 		let pos = 0;
-		let endPos = csvStr.length - 1;
+		// In a chunk, stop where a full row delimiter can no longer fit.
+		let endPos = csvStr.length - (withEOF ? 1 : rowDelimLen);
 		let linePos = 0;
 
 		let row = Array(numCols);
@@ -445,12 +457,23 @@ var uDSV = (function (exports) {
 			return withEOF ? '' : csvStr.slice(linePos);
 		}
 
+		// Calling charCodeAt(0) on empty enclosures slows the unquoted loop in JavaScriptCore.
+		escEncl ??= colEncl;
+
+		let colEnclChar  = colEncl.charCodeAt(0);
+		let escEnclChar  = escEncl.charCodeAt(0);
+		let colDelimChar = colDelim.charCodeAt(0);
+		let spaceChar    = 32;
+
 		// While probing the schema the last column isn't known yet.
 		const takeToCommaOrEOL = _maxCols ? new RegExp(`[^${colDelim}${rowDelim}]+`, 'my') : null;
 
 		// Look ahead for a doubled quote, or back for a custom escape.
 		const doubled = colEnclChar === escEnclChar;
 		const escOffset = doubled ? 1 : -1;
+
+		// Before the last column, indexOf already identifies the delimiter for raw fields.
+		const rawCols = !takeToCommaOrEOL && !nums && !trim && colDelimChar !== rowDelimChar ? lastColIdx : 0;
 		let colIdx = 0;
 		let v = '';
 
@@ -486,6 +509,17 @@ var uDSV = (function (exports) {
 				if (trim && c === spaceChar) {
 					while (c === spaceChar)
 						c = csvStr.charCodeAt(++pos);
+					continue;
+				}
+
+				if (colIdx < rawCols) {
+					let end = csvStr.indexOf(colDelim, pos);
+					if (end === -1)
+						break;
+
+					row[colIdx++] = csvStr.slice(pos, end);
+					pos = end + 1;
+					v = '';
 					continue;
 				}
 

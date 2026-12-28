@@ -42,7 +42,7 @@ function formatBytes(bytes, decimals = 2) {
   return `${parseFloat((bytes / Math.pow(k, i)).toFixed(dm))} ${sizes[i]}`
 }
 
-const DATA_EARTHQUAKES  = './bench/data/large-dataset.csv';
+const DATA_EARTHQUAKES  = './bench/data/large-dataset2.csv';
 const DATA_ZIPCODES     = './bench/data/uszips.csv';
 const DATA_SENSORS      = './bench/data/data-large.csv';
 const DATA_SENSORS_1HDR = './bench/data/data-large2.csv';
