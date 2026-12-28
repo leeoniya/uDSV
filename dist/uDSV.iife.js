@@ -474,6 +474,7 @@ var uDSV = (function (exports) {
 
 		// Before the last column, indexOf already identifies the delimiter for raw fields.
 		const rawCols = !takeToCommaOrEOL && !nums && !trim && colDelimChar !== rowDelimChar ? lastColIdx : 0;
+		const quotedCols = doubled && colDelimChar !== colEnclChar ? rawCols : 0;
 		let colIdx = 0;
 		let v = '';
 
@@ -483,6 +484,14 @@ var uDSV = (function (exports) {
 			if (c === colEnclChar) {
 				let start = pos + 1;
 				let end = csvStr.indexOf(colEncl, start);
+
+				// A closing quote, delimiter and opening quote let us advance straight to the next value.
+				while (colIdx < quotedCols && end !== -1 &&
+					csvStr.charCodeAt(end + 1) === colDelimChar && csvStr.charCodeAt(end + 2) === colEnclChar) {
+					row[colIdx++] = csvStr.slice(start, end);
+					start = end + 3;
+					end = csvStr.indexOf(colEncl, start);
+				}
 
 				// Drop each escape and keep the literal quote at the start of the next span.
 				while (end !== -1 && csvStr.charCodeAt(end + escOffset) === escEnclChar) {

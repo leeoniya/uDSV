@@ -71,9 +71,9 @@ let synthData = [
 
 let realData = [
   // DATA_SENSORS_1HDR,
-  DATA_ZIPCODES,
+  // DATA_ZIPCODES,
   // DATA_HOUSE_PRICES,
-  // DATA_EARTHQUAKES,
+  DATA_EARTHQUAKES,
   // DATA_AIRPORTS2,
 ];
 
@@ -82,35 +82,53 @@ let dataPaths = [
   ...realData,
 ];
 
+// uDSV first as the baseline, then by approximate uszips.csv throughput (Node 26).
 let typedParsers = [
   './non-streaming/typed/uDSV-arrs.cjs',
   // './non-streaming/typed/uDSV-objs.cjs',
   // './non-streaming/typed/uDSV-cols.cjs',
 
+  './non-streaming/typed/csvster-arrs.cjs',
+  // './non-streaming/typed/csvster-objs.cjs',
+
+  './non-streaming/typed/supacsv-arrs.cjs',
+  // './non-streaming/typed/supacsv-objs.cjs',
+  // './non-streaming/typed/supacsv-cols.cjs',
+
+  './non-streaming/typed/csvloom-arrs.cjs',
+  // './non-streaming/typed/csvloom-objs.cjs',
+
   './non-streaming/typed/csv-simple-parser-arrs.cjs',
   // './non-streaming/typed/csv-simple-parser-objs.cjs',
+
+  './non-streaming/typed/achilles-csv-parser.cjs',
+  './non-streaming/typed/arquero.cjs',
+  './non-streaming/typed/csv-js.cjs',
+  './non-streaming/typed/dekkai.cjs',
+
+  './non-streaming/typed/csv-pipe-arrs.cjs',
+  // './non-streaming/typed/csv-pipe-objs.cjs',
+
+  './non-streaming/typed/csv-rex.cjs',
 
   './non-streaming/typed/d3-dsv-arrs.cjs',
   // './non-streaming/typed/d3-dsv-objs.cjs',
 
-  './non-streaming/typed/arquero.cjs',
-
-  './non-streaming/typed/csv-rex.cjs',
-  './non-streaming/typed/comma-separated-values.cjs',
   './non-streaming/typed/csv42.cjs',
-  './non-streaming/typed/achilles-csv-parser.cjs',
+  './non-streaming/typed/comma-separated-values.cjs',
 
   './non-streaming/typed/PapaParse-arrs.cjs',
   // './non-streaming/typed/PapaParse-objs.cjs',
 
-  './non-streaming/typed/dekkai.cjs',
-
-  './non-streaming/typed/csv-js.cjs',
   './non-streaming/typed/vanillaes-csv.cjs',
-  './non-streaming/typed/SheetJS.cjs',
-  './non-streaming/typed/CSVtoJSON.cjs',
   './non-streaming/typed/csv-parser.cjs',
+
+  './non-streaming/typed/hucre-arrs.cjs',
+  // './non-streaming/typed/hucre-objs.cjs',
+
+  './non-streaming/typed/SheetJS.cjs',
   './non-streaming/typed/csv-parse.cjs',
+  './non-streaming/typed/CSVtoJSON.cjs',
 
   // './non-streaming/typed/node-csvtojson.cjs',      // doesnt work without explicit column typing?
 
@@ -129,78 +147,106 @@ let untypedParsers = [
   // './non-streaming/untyped/string-split.cjs',
 
   './non-streaming/untyped/uDSV.cjs',
+  './non-streaming/untyped/supacsv.cjs',
+  // './non-streaming/untyped/supacsv-auto.cjs',
+  './non-streaming/untyped/csvster.cjs',
+  './non-streaming/untyped/csvloom.cjs',
   './non-streaming/untyped/csv-simple-parser.cjs',
+  './non-streaming/untyped/but-csv.cjs',
+  './non-streaming/untyped/spliterator.cjs',
+  './non-streaming/untyped/csv-pipe.cjs',
+  './non-streaming/untyped/tiddlycsv.cjs',
+  './non-streaming/untyped/achilles-csv-parser.cjs',
+  './non-streaming/untyped/hucre.cjs',
   './non-streaming/untyped/d3-dsv.cjs',
+  './non-streaming/untyped/csv-js.cjs',
+  './non-streaming/untyped/csv42.cjs',
 
   './non-streaming/untyped/PapaParse.cjs',
   // './non-streaming/untyped/PapaParse-objs.cjs',
 
-  './non-streaming/untyped/tiddlycsv.cjs',
-  // './non-streaming/untyped/arquero-native.cjs',
-  './non-streaming/untyped/but-csv.cjs',
-
-  './non-streaming/untyped/ACsv.cjs',
-  './non-streaming/untyped/csv-rex.cjs',
-  './non-streaming/untyped/node-csvtojson.cjs',
-  './non-streaming/untyped/comma-separated-values.cjs',
-  './non-streaming/untyped/achilles-csv-parser.cjs',
   './non-streaming/untyped/arquero.cjs',
+  // './non-streaming/untyped/arquero-native.cjs',
+
+  './non-streaming/untyped/vanillaes-csv.cjs',
+  './non-streaming/untyped/csv-rex.cjs',
+  './non-streaming/untyped/comma-separated-values.cjs',
+  './non-streaming/untyped/ACsv.cjs',
+  './non-streaming/untyped/csv-parser.cjs',
 
   './non-streaming/untyped/dekkai.cjs',
   // './non-streaming/untyped/dekkai-native.cjs',
   // './non-streaming/untyped/dekkai-native-row-access.cjs',
   // './non-streaming/untyped/dekkai-native-value-access.cjs',
 
+  './non-streaming/untyped/node-csvtojson.cjs',
+  './non-streaming/untyped/csv-parse.cjs',
+  './non-streaming/untyped/csv-string.cjs',
+
   './non-streaming/untyped/SheetJS.cjs',
   // './non-streaming/untyped/SheetJS-native.cjs',
 
-  './non-streaming/untyped/vanillaes-csv.cjs',
-  './non-streaming/untyped/CSVtoJSON.cjs',
-  './non-streaming/untyped/ts-csv.cjs',
-  './non-streaming/untyped/csv42.cjs',
-  './non-streaming/untyped/csv-js.cjs',
-  './non-streaming/untyped/csv-parser.cjs',
-  './non-streaming/untyped/csv-parse.cjs',
-  './non-streaming/untyped/jquery-csv.cjs',
-  './non-streaming/untyped/fast-csv.cjs',
   './non-streaming/untyped/utils-dsv-base-parse.cjs',
+  './non-streaming/untyped/jquery-csv.cjs',
+  './non-streaming/untyped/CSVtoJSON.cjs',
+
+  // No timing: these rejected uszips.csv.
+  './non-streaming/untyped/ts-csv.cjs',
+  './non-streaming/untyped/fast-csv.cjs',
 
   // './non-streaming/untyped/json-2-csv.cjs',
 ];
 
 let streamingParsers = [
   './streaming/untyped/retained/uDSV.cjs',
-  './streaming/untyped/retained/PapaParse.cjs',
+  './streaming/untyped/retained/supacsv.cjs',
+  './streaming/untyped/retained/csvster.cjs',
   './streaming/untyped/retained/tiddlycsv.cjs',
-  './streaming/untyped/retained/node-csvtojson.cjs',
+  './streaming/untyped/retained/spliterator.cjs',
+  './streaming/untyped/retained/csvloom.cjs',
+  './streaming/untyped/retained/csv-pipe.cjs',
   './streaming/untyped/retained/csv-rex.cjs',
+  './streaming/untyped/retained/PapaParse.cjs',
+  './streaming/untyped/retained/dekkai.cjs',
   './streaming/untyped/retained/csv-parser.cjs',
   './streaming/untyped/retained/ya-csv.cjs',
-  './streaming/untyped/retained/dekkai.cjs',
+  './streaming/untyped/retained/node-csvtojson.cjs',
+  './streaming/untyped/retained/csv-string.cjs',
   './streaming/untyped/retained/utils-dsv-base-parse.cjs',
 ];
 
-// only use with litmus_ints.csv or Ariports2.csv numeric dataset, since these sum the 6th column
+// Follow the retained order. Only sum column 7 (row[6]) on litmus_ints.csv or Airports2.csv.
 let streamingParsers2 = [
   './streaming/untyped/non-retained/uDSV.cjs',
+  './streaming/untyped/non-retained/supacsv.cjs',
+  './streaming/untyped/non-retained/csvster.cjs',
+  './streaming/untyped/non-retained/spliterator.cjs',
+  './streaming/untyped/non-retained/csvloom.cjs',
+  './streaming/untyped/non-retained/csv-pipe.cjs',
   './streaming/untyped/non-retained/PapaParse.cjs',
   './streaming/untyped/non-retained/dekkai.cjs',
+  './streaming/untyped/non-retained/csv-string.cjs',
 ];
 
 let FAST_PARSER_NAMES_RE = new RegExp([
   'uDSV',
-  'PapaParse',
-  'd3-dsv',
+  'supacsv',
+  'csvster',
+  'csvloom',
   'csv-simple-parser',
-  'CSVtoJSON',
-  'arquero',
-  'tiddlycsv',
-  'csv42',
   'but-csv',
-  'csv-rex',
-  '@datastream/csv',
+  'spliterator',
+  'csv-pipe',
+  'tiddlycsv',
   'achilles-csv-parser',
+  'd3-dsv',
+  'csv42',
+  'PapaParse',
+  'arquero',
+  'csv-rex',
   'ACsv',
+  'CSVtoJSON',
+  '@datastream/csv',
 ].join('|'));
 
 const ONLY_FAST_PARSERS = false;

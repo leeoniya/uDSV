@@ -460,6 +460,19 @@ test('mixed quoted and raw strings across chunk boundaries', () => {
     }
 });
 
+test('adjacent quoted strings across chunk boundaries', () => {
+    const csv = 'a,b,c,d,e\r\n"one","","a""b","c,d","e\r\nf"\r\n"1","2",three,"4","5"';
+    const parser = initParser(inferSchema(csv, { encl: '"' }));
+    const expected = [['one', '', 'a"b', 'c,d', 'e\r\nf'], ['1', '2', 'three', '4', '5']];
+
+    assert.deepEqual(parser.stringArrs(csv), expected);
+    for (let i = csv.indexOf('\n') + 1; i < csv.length; i++) {
+        parser.chunk(csv.slice(0, i));
+        parser.chunk(csv.slice(i));
+        assert.deepEqual(parser.end(), expected);
+    }
+});
+
 test('escaped quotes across chunk boundaries', () => {
     for (const esc of ['"', '\\']) {
         const value = '"a"",b\nc"';
