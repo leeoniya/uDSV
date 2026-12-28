@@ -530,6 +530,19 @@ test('quoted path { trim: true }', (t) => {
 });
 
 
+test('unquoted short final row without a trailing delimiter is skipped', () => {
+    const csv = 'a,b\n1,2\n3';
+    const parser = initParser(inferSchema(csv));
+
+    // Stop at the first unexpected row if the infinite loop in #26 returns.
+    const rows = parser.stringArrs(csv, (row, buf, add) => {
+        add(buf, row);
+        return buf.length < 2;
+    });
+
+    assert.deepEqual(rows, [['1', '2']]);
+});
+
 test('unquoted path empty col at EOF', (t) => {
     const csvStr = `a,b,c\n1,2,\n4,5,`;
 
