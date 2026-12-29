@@ -1,9 +1,14 @@
 module.exports = {
   name: 'csvloom typed []',
   repo: 'https://github.com/baozdemir/csvloom',
-  load: async () => {
+  typing: ['native', 'custom'],
+  load: async (typing = 'native') => {
     const { parse } = await import('csvloom');
 
-    return (csvStr, path) => parse(csvStr, { dynamicTyping: true }).data;
+    if (typing === 'native')
+      return csvStr => parse(csvStr, { dynamicTyping: true }).data;
+
+    const { sample, fieldCast } = require('../../lib/cast.cjs');
+    return csvStr => parse(csvStr, { transform: fieldCast(parse(sample(csvStr)).data) }).data;
   },
 };

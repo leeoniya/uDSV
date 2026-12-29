@@ -1,9 +1,12 @@
+const getCasts = require('../../lib/supacsv-cast.cjs');
+
 module.exports = {
   name: 'supacsv/sync typed {}',
   repo: 'https://github.com/CyrusNuevoDia/supacsv',
-  load: async () => {
+  typing: ['native', 'custom'],
+  load: async (typing = 'custom') => {
     const { parse } = await import('supacsv/sync');
 
-    return (csvStr, path) => parse(csvStr, { header: true, cast: true });
+    return csvStr => parse(csvStr, { header: true, cast: getCasts(parse, csvStr, typing) });
   },
 };

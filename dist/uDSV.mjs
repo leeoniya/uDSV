@@ -475,18 +475,21 @@ function parse(csvStr, schema, skip, each, withEOF, _maxCols, reuseRow, nums) {
 	let colIdx = 0;
 	let v = '';
 
-	while (pos <= endPos) {
+	fields: while (pos <= endPos) {
 		let c = csvStr.charCodeAt(pos);
 
 		if (c === colEnclChar) {
 			let start = pos + 1;
 			let end = csvStr.indexOf(colEncl, start);
 
-			// A closing quote, delimiter and opening quote let us advance straight to the next value.
-			while (colIdx < quotedCols && end !== -1 &&
-				csvStr.charCodeAt(end + 1) === colDelimChar && csvStr.charCodeAt(end + 2) === colEnclChar) {
+			// A delimiter after the first quote rules out an escape. Stay here for adjacent quoted fields.
+			while (colIdx < quotedCols && end !== -1 && csvStr.charCodeAt(end + 1) === colDelimChar) {
 				row[colIdx++] = csvStr.slice(start, end);
-				start = end + 3;
+				pos = end + 2;
+				if (csvStr.charCodeAt(pos) !== colEnclChar)
+					continue fields;
+
+				start = pos + 1;
 				end = csvStr.indexOf(colEncl, start);
 			}
 
@@ -506,6 +509,13 @@ function parse(csvStr, schema, skip, each, withEOF, _maxCols, reuseRow, nums) {
 			v = v === '' ? readValue(csvStr, start, end, nums?.[colIdx]) : v + csvStr.slice(start, end);
 			pos = end + 1;
 		}
+		else if (c === colDelimChar && colIdx < rawCols) {
+			do {
+				row[colIdx++] = '';
+				pos++;
+			} while (colIdx < rawCols && csvStr.charCodeAt(pos) === colDelimChar);
+			continue;
+		}
 		else if (c === rowDelimChar && colIdx === 0) {
 			pos += rowDelimLen;
 			linePos = pos;
@@ -519,12 +529,15 @@ function parse(csvStr, schema, skip, each, withEOF, _maxCols, reuseRow, nums) {
 			}
 
 			if (colIdx < rawCols) {
-				let end = csvStr.indexOf(colDelim, pos);
-				if (end === -1)
-					break;
+				do {
+					let end = csvStr.indexOf(colDelim, pos);
+					if (end === -1)
+						break fields;
 
-				row[colIdx++] = csvStr.slice(pos, end);
-				pos = end + 1;
+					row[colIdx++] = csvStr.slice(pos, end);
+					pos = end + 1;
+					c = csvStr.charCodeAt(pos);
+				} while (colIdx < rawCols && c !== colEnclChar && c !== rowDelimChar && c !== colDelimChar);
 				v = '';
 				continue;
 			}

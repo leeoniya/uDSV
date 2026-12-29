@@ -1,12 +1,14 @@
 module.exports = {
   name: 'PapaParse typed []',
   repo: 'https://github.com/mholt/PapaParse',
-  load: async () => {
+  typing: ['native', 'custom'],
+  load: async (typing = 'native') => {
     const { default: Papa } = await import('papaparse');
 
-    return (csvStr, path) => new Promise(res => {
-      let rows = Papa.parse(csvStr, { header: false, dynamicTyping: true }).data;
-      res(rows);
-    });
+    if (typing === 'native')
+      return csvStr => Papa.parse(csvStr, { header: false, dynamicTyping: true }).data;
+
+    const { sample, fieldCast } = require('../../lib/cast.cjs');
+    return csvStr => Papa.parse(csvStr, { transform: fieldCast(Papa.parse(sample(csvStr)).data) }).data;
   },
 };

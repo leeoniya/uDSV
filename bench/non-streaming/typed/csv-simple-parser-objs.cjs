@@ -1,36 +1,18 @@
-const RE_IS_DATE = /^\d{4}-\d{2}-\d{2}/;
-
-const infer = value => {
-  if (value === '')
-    return null;
-  if (value === 'FALSE')
-    return false;
-  if (value === 'TRUE')
-    return true;
-
-  if (value[0] === '{' || value[0] === '[')
-    return JSON.parse(value);
-
-  if (RE_IS_DATE.test(value))
-    return new Date(value);
-
-  let asNum = +value;
-
-  if (!Number.isNaN(asNum))
-    return asNum;
-
-  return value;
-};
+const { sample, fieldCast, byRowColumn } = require('../../lib/cast.cjs');
 
 module.exports = {
   name: 'csv-simple-parser typed {}',
   repo: 'https://github.com/fabiospampinato/csv-simple-parser',
-  load: async () => {
+  typing: ['native', 'custom'],
+  load: async (typing = 'custom') => {
     const { default: parse } = await import('csv-simple-parser');
 
-    return (csvStr, path) => new Promise(res => {
-      let rows = parse(csvStr, { header: true, infer });
-      res(rows);
+    if (typing === 'native')
+      return csvStr => parse(csvStr, { header: true, infer: true });
+
+    return csvStr => parse(csvStr, {
+      header: true,
+      infer: fieldCast(parse(sample(csvStr)), byRowColumn),
     });
   },
 };

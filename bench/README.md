@@ -523,18 +523,23 @@ time,latitude,longitude,depth,mag,magType,nst,gap,dmin,rms,net,id,updated,place,
 ---
 ### Typed Parsing
 
-If you have numeric data, booleans, dates, or embedded JSON, you'll likely want to convert these from strings to native JS types.
+From the repository root, run `node bench/runall.cjs --typing=both` to compare the two modes.
+For one mode, use `--typing=native` or `--typing=custom`.
+Without `--typing`, `runall.cjs` defaults to the untyped benchmarks.
 
-Each parser does this differently:
+- **(native)** uses the built-in conversion rules of each library. For example, Supacsv leaves quoted values as strings.
+- **(custom)** uses the [same conversion rules](./lib/cast.cjs) through each library's field or column callbacks. The callbacks recognize finite numbers, booleans, ISO dates, JSON objects, and JSON arrays. They convert empty fields to `null`. Other values stay strings.
 
-1. Some provide a setting for this natively
-2. Others expose a user-defined, per-value callback that leaves conversion to the user
-3. The rest expect you to convert the output yourself
+For custom callbacks with column information, each library parses the header and up to ten data rows to select converters.
+Columns with consistent values use a number, boolean, date, or JSON converter. Mixed, text, and empty columns use general inference.
+If a later value has a different type, the converter uses general inference for that value.
+If all columns use the same converter, field callbacks skip the column lookup.
+`csv42` and `csv-js` provide no column identifier, so they use general inference for every value.
 
-Thing is, due to crappy built-in implementations, the fastest option is _usually_ the last one...if you know what you're doing.
-Consequently, very few users will actually reap the full performance of #3; most will pick #1 or seek out libraries that offer it.
+Each timed parse includes sampling and conversion. The runner skips libraries that do not support the selected mode.
+`runone.cjs` accepts `--typing=native` or `--typing=custom` for a single adapter.
 
-For example, here's the difference with PapaParse (untyped, natively-typed, manually-typed):
+Manual conversion after the parse is a separate option. This example compares untyped, native, and manual conversion in PapaParse:
 
 ```
 ┌────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┐
@@ -548,9 +553,8 @@ For example, here's the difference with PapaParse (untyped, natively-typed, manu
 └─────────────────────────────┴────────┴────────────────────────────────────────────────────────┴──────────────────────────────────────┴────────┴────────────────────────────────────────────────────┘
 ```
 
-Option #3 (manually post-processed) integer conversion is more than 2x faster than using the official `dynamicTyping: true` (Option #1).
-This route is available to all libs, but performance fully depends on user competence.
-Since we're here to assess libs and not users, we'll only compare libs with some kind of type conversion API.
+In this example, manual conversion is more than twice as fast as `dynamicTyping: true`.
+Neither benchmark mode includes manual conversion after the parse.
 
 **Sensors Time Series**
 

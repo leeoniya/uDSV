@@ -1,14 +1,26 @@
 module.exports = {
   name: 'csv-js typed []',
   repo: 'https://github.com/gkindel/csv-js',
-  load: async () => {
-    const { default: csvJS } = await import('csv-js');
+  typing: ['native', 'custom'],
+  load: async (typing = 'native') => {
+    const { default: CSV } = await import('csv-js');
+    let resolveType = CSV.resolve_type;
 
-    csvJS.DETECT_TYPES = true;
+    if (typing === 'custom') {
+      const { infer } = require('../../lib/cast.cjs');
+      resolveType = infer;
+    }
 
-    return (csvStr, path) => new Promise(res => {
-      let rows = csvJS.parse(csvStr);
-      res(rows);
-    });
+    return async (csvStr, path) => {
+      const { DETECT_TYPES, resolve_type } = CSV;
+      try {
+        CSV.DETECT_TYPES = true;
+        CSV.resolve_type = resolveType;
+        return CSV.parse(csvStr);
+      } finally {
+        CSV.DETECT_TYPES = DETECT_TYPES;
+        CSV.resolve_type = resolve_type;
+      }
+    };
   },
 };

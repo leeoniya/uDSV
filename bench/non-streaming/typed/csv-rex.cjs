@@ -1,34 +1,15 @@
-const transform = (value) => {
-  if (value === '')
-    return null;
-  if (value === 'FALSE')
-    return false;
-  if (value === 'TRUE')
-    return true;
-
-  if (value[0] === '{' || value[0] === '[')
-    return JSON.parse(value);
-
-  let asNum = +value;
-
-  if (!Number.isNaN(asNum))
-    return asNum;
-
-  return value;
-};
+const { sample, fieldCast } = require('../../lib/cast.cjs');
 
 module.exports = {
   name: 'csv-rex typed []',
   repo: 'https://github.com/willfarrell/csv-rex',
+  typing: ['custom'],
   load: async () => {
     const { parse } = await import('csv-rex');
 
-    return (csvStr, path) => new Promise(res => {
-      let rows = parse(csvStr, {
-        header: false,
-        coerceField: transform,
-      });
-      res(rows);
+    return (csvStr, path) => parse(csvStr, {
+      header: false,
+      coerceField: fieldCast(parse(sample(csvStr), { header: false })),
     });
   },
 };

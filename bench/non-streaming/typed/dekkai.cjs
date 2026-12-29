@@ -6,27 +6,27 @@ module.exports = {
   load: async () => {
     const dekkai = require('dekkai/dist/umd/dekkai');
 
-    return (csvStr, path) => new Promise(res => {
-      dekkai.init(1).then(async () => {
-        const file = fs.openSync(path);
+    // Keep Bun alive while dekkai compiles Wasm, before its worker starts.
+    await new Promise((resolve, reject) => {
+      const timer = setTimeout(() => reject(new Error('dekkai did not start within 30 seconds.')), 30_000);
+      dekkai.init(1).then(resolve, reject).finally(() => clearTimeout(timer));
+    });
 
-        let table = await dekkai.tableFromLocalFile(file);
-
+    return async (csvStr, path) => {
+      const file = fs.openSync(path);
+      try {
+        const table = await dekkai.tableFromLocalFile(file);
         const rows = [];
-
-        // rows.push(table.mHeader.map(h => h.name));
-
         await table.forEach(row => {
-          let rowArr = [];
-          row.forEachTyped(val => {
-            rowArr.push(val);
-          });
+          const rowArr = [];
+          row.forEachTyped(val => rowArr.push(val));
           rows.push(rowArr);
         });
-
-        res(rows);
-      });
-    });
+        return rows;
+      } finally {
+        fs.closeSync(file);
+      }
+    };
   },
   unload: () => {
     const dekkai = require('dekkai/dist/umd/dekkai');

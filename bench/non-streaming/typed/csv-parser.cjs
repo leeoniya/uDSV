@@ -1,37 +1,20 @@
-const mapper = ({ header, index, value }) => {
-  if (value === '')
-    return null;
-  if (value === 'FALSE')
-    return false;
-  if (value === 'TRUE')
-    return true;
-
-  if (value[0] === '{' || value[0] === '[')
-    return JSON.parse(value);
-
-  let asNum = +value;
-
-  if (!Number.isNaN(asNum))
-    return asNum;
-
-  return value;
-};
+const { sample, fieldCast } = require('../../lib/cast.cjs');
 
 module.exports = {
   name: 'csv-parser (neat-csv) typed {}',
   repo: 'https://github.com/mafintosh/csv-parser',
   repo: 'https://github.com/sindresorhus/neat-csv', // wrapper for https://github.com/mafintosh/csv-parser
+  typing: ['custom'],
   load: async () => {
     const { default: neatCsv } = await import('neat-csv');
 
-    return (csvStr, path) => new Promise(res => {
-      neatCsv(csvStr, {
+    return async csvStr => {
+      const rows = await neatCsv(sample(csvStr), { headers: false });
+      const cast = fieldCast(rows.map(Object.values));
+      return neatCsv(csvStr, {
         strict: true,
-        mapValues: mapper,
-      }).then(rows => {
-        // console.log(rows);
-        res(rows);
+        mapValues: ({ index, value }) => cast(value, index),
       });
-    });
+    };
   },
 };

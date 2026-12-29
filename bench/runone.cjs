@@ -103,7 +103,10 @@ async function bench(csvStr, path, parse) {
   };
 
   try {
-    const parse = await parser.load();
+    if (argv.typing != null && !(parser.typing ?? ['native']).includes(argv.typing))
+      throw new Error(`${parser.name} does not support --typing=${argv.typing}.`);
+
+    const parse = await parser.load(argv.typing);
 
     await pauseFor(wait);
 

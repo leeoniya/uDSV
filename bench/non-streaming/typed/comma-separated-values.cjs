@@ -1,13 +1,15 @@
+const { sample, columnCasts } = require('../../lib/cast.cjs');
+
 module.exports = {
   name: 'comma-separated-values typed {}',
   repo: 'https://github.com/CyrusOfEden/CSV.js',
-  load: () => {
+  typing: ['native', 'custom'],
+  load: (typing = 'native') => {
     const CSV = require('comma-separated-values');
 
-    return (csvStr, path) => new Promise(res => {
-      // https://github.com/CyrusOfEden/CSV.js#quickstart
-      let rows = CSV.parse(csvStr, { header: true });
-      res(rows);
+    return csvStr => CSV.parse(csvStr, {
+      header: true,
+      cast: typing === 'custom' ? columnCasts(CSV.parse(sample(csvStr), { cast: false })) : true,
     });
   },
 };

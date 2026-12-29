@@ -1,11 +1,23 @@
+const { sample, selectCast } = require('../../lib/cast.cjs');
+
+function customOptions(fromCSV, csvStr) {
+  const table = fromCSV(sample(csvStr), { autoType: false });
+  const parse = Object.fromEntries(table.columnNames().map(name => [
+    name, selectCast(table.array(name)),
+  ]));
+  return { header: true, autoType: false, parse };
+}
+
 module.exports = {
   name: 'arquero typed []',
   repo: 'https://github.com/uwdata/arquero',
-  load: async () => {
+  typing: ['native', 'custom'],
+  load: async (typing = 'native') => {
     const { fromCSV } = await import('arquero');
 
     return (csvStr, path) => new Promise(res => {
-      let table = fromCSV(csvStr, { header: true, autoType: true, autoMax: 30 });
+      const options = typing === 'custom' ? customOptions(fromCSV, csvStr) : { header: true, autoType: true, autoMax: 30 };
+      let table = fromCSV(csvStr, options);
       let rows = [];
 
       let numRows = table.numRows();

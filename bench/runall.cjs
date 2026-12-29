@@ -1,4 +1,5 @@
 // node ./bench/runall.cjs
+// node ./bench/runall.cjs --typing=both
 // node --max-old-space-size=1536 ./bench/runall.cjs
 
 const CYCLE_DELAY = 30_000;
@@ -71,9 +72,9 @@ let synthData = [
 
 let realData = [
   // DATA_SENSORS_1HDR,
-  // DATA_ZIPCODES,
+  DATA_ZIPCODES,
   // DATA_HOUSE_PRICES,
-  DATA_EARTHQUAKES,
+  // DATA_EARTHQUAKES,
   // DATA_AIRPORTS2,
 ];
 
@@ -131,10 +132,17 @@ let typedParsers = [
   './non-streaming/typed/CSVtoJSON.cjs',
 
   // './non-streaming/typed/node-csvtojson.cjs',      // doesnt work without explicit column typing?
-
-  // './non-streaming/typed/PapaParse-arrs-manual.cjs',
-  // './non-streaming/typed/but-csv-manual.cjs',
 ];
+
+function typedVariants(mode) {
+  if (!['native', 'custom', 'both'].includes(mode))
+    throw new Error('Use --typing=native, --typing=custom, or --typing=both.');
+
+  return typedParsers.flatMap(path => {
+    const modes = require(path).typing ?? ['native'];
+    return modes.filter(typing => mode === 'both' || mode === typing).map(typing => ({ path, typing }));
+  });
+}
 
 let typedDeepParsers = [
   './non-streaming/typed/uDSV-deep.cjs',
@@ -251,19 +259,22 @@ let FAST_PARSER_NAMES_RE = new RegExp([
 
 const ONLY_FAST_PARSERS = false;
 
-let parserPaths = [
+const { typing } = require('yargs-parser')(process.argv.slice(2));
+let parserPaths = typing == null ? [
   ...untypedParsers,
-  // ...typedParsers,
+  // ...typedVariants('both'),
+  // './non-streaming/typed/PapaParse-arrs-manual.cjs',
+  // './non-streaming/typed/but-csv-manual.cjs',
   // ...typedDeepParsers,
   // ...streamingParsers,
   // ...streamingParsers2
-];
+] : typedVariants(typing);
 
 let bin = process.argv0;
 
 let results = [];
 
-async function go(parserPath, dataPath, dataSize) {
+async function go(parserPath, dataPath, dataSize, typing) {
   let cmd = bin === 'bun' ? ['run'] : [];
 
   let dataSizeMiB = dataSize / 1024 / 1024;
@@ -275,6 +286,7 @@ async function go(parserPath, dataPath, dataSize) {
     './bench/runone.cjs',
     `--data=${dataPath}`,
     `--parser=${parserPath}`,
+    ...(typing ? [`--typing=${typing}`] : []),
     `--verify=${verify}`
   ]));
 
@@ -301,7 +313,7 @@ async function go(parserPath, dataPath, dataSize) {
       let r = JSON.parse(res);
 
       results.push({
-        name: parserName,
+        name: typing ? `${parserName} (${typing})` : parserName,
         ...r,
         rss: r.rss == null ? null : r.rss,
       });
@@ -413,7 +425,8 @@ const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
 
       let benchedCount = 0;
 
-      for (let parserPath of parserPaths) {
+      for (const entry of parserPaths) {
+        const parserPath = entry.path ?? entry;
         if (ONLY_FAST_PARSERS) {
           const parserName = require(parserPath).name;
 
@@ -424,7 +437,7 @@ const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
         if (benchedCount > 0)
           await sleep(CYCLE_DELAY);
 
-        await go(parserPath, dataPath, fileSize);
+        await go(parserPath, dataPath, fileSize, entry.typing);
 
         benchedCount++;
       }
