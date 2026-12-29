@@ -1091,6 +1091,37 @@ test('chunk() stringArrs should call back each row', async (t) => {
     });
 });
 
+test('chunk() should skip header rows split across chunks', async (t) => {
+    const csvStrs = [
+        'a,b,c\n1,2,3\n4,5,6',
+        'a,b,c\r\n1,2,3\r\n4,5,6\r\n',
+        '"a","b","c"\n1,"2",3\n4,5,6',
+    ];
+
+    csvStrs.forEach(csvStr => {
+        [1, 2].forEach(skip => {
+            let schema = inferSchema(csvStr);
+            schema.skip = skip;
+
+            let parser = initParser(schema);
+            let rows = parser.stringArrs(csvStr);
+            let cols = parser.stringCols(csvStr);
+
+            assert.equal(rows.length, 3 - skip);
+
+            for (let chunkSize = 1; chunkSize <= csvStr.length; chunkSize++) {
+                let chunks = chunkString(csvStr, chunkSize);
+
+                chunks.forEach(chunk => parser.chunk(chunk, parser.stringArrs));
+                assert.deepEqual(parser.end(), rows);
+
+                chunks.forEach(chunk => parser.chunk(chunk, parser.stringCols));
+                assert.deepEqual(parser.end(), cols);
+            }
+        });
+    });
+});
+
 test('chunk() should call back each row, typed, custom callback', async (t) => {
     const csvStr = 'a,b,c\n1,2,3\n4,5,6\n7,8,9\n10,11,12\n13,14,15\n16,17,18';
 

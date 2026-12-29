@@ -227,6 +227,10 @@ export function initParser(schema) {
 	let streamCb;
 	let prevUnparsed = '';
 
+	// header rows left to skip, they can span several chunks
+	let toSkip = skip;
+	let setSkip = left => { toSkip = left; };
+
 	let buf;
 
 	function reset() {
@@ -251,7 +255,9 @@ export function initParser(schema) {
 			let direct = byCol && cb === accum;
 			let convert = direct ? (appendCols ??= genConvertRow(true)) : (convertRow ??= genConvertRow());
 
-			let _skip = buf == null ? skip : 0;
+			if (buf == null)
+				toSkip = skip;
+
 			let fromRows = Array.isArray(csvStr);
 			let size = direct && fromRows && buf == null ? csvStr.length : 0;
 			let idx = direct && buf ? buf[0]?.length : 0;
@@ -293,7 +299,7 @@ export function initParser(schema) {
 				if (convert !== identity && genConvertRow !== _toObjSGen)
 					nums ??= cols.map(c => c.type === T_NUMBER && c.parse == null);
 
-				prevUnparsed = parse(csvStr, schema, _skip, each, withEOF, null, reuseRow, nums);
+				prevUnparsed = parse(csvStr, schema, toSkip, each, withEOF, null, reuseRow, nums, setSkip);
 			}
 
 			if (prevUnparsed === false)
@@ -375,7 +381,7 @@ function readValue(str, start, end, num, trim) {
 // todo: allow schema to have col.skip: true
 // _maxCols is cols estimated by simple delimiter detection and split()
 // returns the unparsed tail, or false if the callback stopped parsing
-function parse(csvStr, schema, skip, each, withEOF, _maxCols, reuseRow, nums) {
+function parse(csvStr, schema, skip, each, withEOF, _maxCols, reuseRow, nums, setSkip) {
 	csvStr = stripBOM(csvStr);
 
 	let {
@@ -441,6 +447,8 @@ function parse(csvStr, schema, skip, each, withEOF, _maxCols, reuseRow, nums) {
 			pos = end + rowDelimLen;
 			linePos = pos;
 		}
+
+		setSkip?.(Math.max(skip, 0));
 
 		return withEOF ? '' : csvStr.slice(linePos);
 	}
@@ -588,6 +596,8 @@ function parse(csvStr, schema, skip, each, withEOF, _maxCols, reuseRow, nums) {
 		if (--skip < 0)
 			each(row);
 	}
+
+	setSkip?.(Math.max(skip, 0));
 
 	return withEOF ? '' : csvStr.slice(linePos);
 }
