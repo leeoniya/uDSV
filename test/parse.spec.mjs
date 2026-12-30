@@ -966,6 +966,23 @@ test('typed objs (deep .0)', (t) => {
       }]);
 });
 
+test('typed objs (deep .0 nested objects and arrays)', () => {
+    const objArr = 'a.0.x,a.0.y,a.1.x,a.1.y\n1,2,3,4\n';
+    assert.deepEqual(initParser(inferSchema(objArr)).typedDeep(objArr), [
+        { a: [{ x: 1, y: 2 }, { x: 3, y: 4 }] },
+    ]);
+
+    const matrix = 'a.0.0,a.0.1,a.1.0,a.1.1\n1,2,3,4\n';
+    assert.deepEqual(initParser(inferSchema(matrix)).typedDeep(matrix), [
+        { a: [[1, 2], [3, 4]] },
+    ]);
+
+    const nested = 'a.0.b.0.c,a.0.b.1.c\n1,2\n';
+    assert.deepEqual(initParser(inferSchema(nested)).typedDeep(nested), [
+        { a: [{ b: [{ c: 1 }, { c: 2 }] }] },
+    ]);
+});
+
 function chunkString(str, len) {
     return str.match(new RegExp(`.{1,${len}}`, 'gms'));
 }
