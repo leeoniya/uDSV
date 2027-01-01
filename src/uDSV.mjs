@@ -8,6 +8,8 @@ const ISO8601 = /^\d{4}-\d{2}-\d{2}(?:T\d{2}:\d{2}:\d{2}(?:\.\d{3,})?(?:Z|[-+]\d
 const BOOL_RE = /^(?:t(?:rue)?|f(?:alse)?|y(?:es)?|n(?:o)?)$/i;
 
 const COL_DELIMS = [tab, pipe, semi, comma];
+// whole quoted fields, whose contents don't count when detecting the delimiter
+const QUOTED_FIELDS = /(^|[\t|;,]) *"(?:[^"]|"")*" *(?=[\t|;,]|$)/g;
 
 function stripBOM(str) {
 	return str.charCodeAt(0) === 0xFEFF ? str.slice(1) : str;
@@ -177,7 +179,11 @@ export function inferSchema(csvStr, opts, maxRows) {
 	// will fail if single line without line breaks
 	const [, firstRowStr, delim] = csvStr.match(new RegExp(`(.*)(${rowDelim ?? '\r\n|\r|\n'})`));
 	rowDelim ??= delim;
-	colDelim ??= COL_DELIMS.find(delim => firstRowStr.indexOf(delim) > -1) ?? comma;
+
+	if (colDelim == null) {
+		let unquoted = colEncl === '' ? firstRowStr : firstRowStr.replace(QUOTED_FIELDS, '$1');
+		colDelim = COL_DELIMS.find(delim => unquoted.indexOf(delim) > -1) ?? comma;
+	}
 
 	const schema = {
 		skip: 1, // how many header rows to skip

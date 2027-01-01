@@ -530,6 +530,24 @@ test('schema inference trims unquoted headers and values alongside quoted fields
     ]);
 });
 
+test('delimiter detection ignores quoted header fields', () => {
+    for (const [header, col, names] of [
+        ['"Price | USD",b', ',', ['Price | USD', 'b']],
+        ['a,"x ""y""; z"', ',', ['a', 'x "y"; z']],
+        ['"a|b";"c\td";e', ';', ['a|b', 'c\td', 'e']],
+        ['"a;b"', ',', ['a;b']],
+        ['"a"|"b"', '|', ['a', 'b']],
+        ['5" a|6" b', '|', null],
+    ]) {
+        const schema = inferSchema(header + '\n1' + (col + '2').repeat((names?.length ?? 2) - 1));
+        assert.equal(schema.col, col);
+        if (names != null)
+            assert.deepEqual(schema.cols.map(c => c.name), names);
+    }
+
+    assert.equal(inferSchema('"a|b",c\n1|2,3', { encl: '' }).col, '|');
+});
+
 test('quoted path { trim: true }', (t) => {
     for (const csvStr of [rfc4180]) {
         let schema = inferSchema(csvStr, { trim: true });
