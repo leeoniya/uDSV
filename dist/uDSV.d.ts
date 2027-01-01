@@ -55,7 +55,7 @@ export interface SchemaColumn {
 	/** special value replacements (undefined = don't replace) */
 	repl: {
 		/** empty strings */
-		empty: Replacement;  // null
+		empty: Replacement;  // undefined for string columns, null for other columns
 
 		/** 'null' strings */
 		null: Replacement;   // undefined

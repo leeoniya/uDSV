@@ -118,7 +118,7 @@ var uDSV = (function (exports) {
 		if (!objs && cols.every(c =>
 			c.type === T_STRING &&
 			c.parse == null &&
-			replExpr(c.repl.empty) == null &&
+			replExpr(c.repl.empty) === void 0 &&
 			replExpr(c.repl.null) === void 0
 		))
 			return identity;
@@ -224,9 +224,8 @@ var uDSV = (function (exports) {
 			schema.cols.push({
 				name: colName,
 				type,
-				// this could be type-dependant (e.g. {empty: 0, null: 0, NaN: NaN} for numbers)
 				repl: {
-					empty: null,
+					empty: type === T_STRING ? void 0 : null,
 					NaN: void 0,
 					null: void 0,
 				},

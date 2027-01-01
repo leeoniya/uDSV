@@ -1199,7 +1199,7 @@ test('string/number/bool/date/json', (t) => {
             'PR',
             'Puerto Rico',
             true,
-            null,
+            '',
             17126,
             102.6,
             72001,
@@ -1458,8 +1458,8 @@ test('all-string columns use parse and repl', (t) => {
     assert.deepEqual(schema.cols.map(c => c.type), ['s', 's']);
 
     schema.cols[1].parse = str => str.split('-');
-    assert.deepEqual(initParser(schema).typedArrs(csvStr), [['x', ['p', 'q']], [null, ['null']]]);
-    assert.deepEqual(initParser(schema).typedCols(csvStr), [['x', null], [['p', 'q'], ['null']]]);
+    assert.deepEqual(initParser(schema).typedArrs(csvStr), [['x', ['p', 'q']], ['', ['null']]]);
+    assert.deepEqual(initParser(schema).typedCols(csvStr), [['x', ''], [['p', 'q'], ['null']]]);
     assert.deepEqual(initParser(schema).stringArrs(csvStr), [['x', 'p-q'], ['', 'null']]);
 
     schema = inferSchema(csvStr);
@@ -1468,7 +1468,33 @@ test('all-string columns use parse and repl', (t) => {
 
     schema = inferSchema(csvStr);
     schema.cols[1].repl.null = 0;
-    assert.deepEqual(initParser(schema).typedArrs(csvStr), [['x', 'p-q'], [null, 0]]);
+    assert.deepEqual(initParser(schema).typedArrs(csvStr), [['x', 'p-q'], ['', 0]]);
+});
+
+test('empty fields use the inferred column type', () => {
+    const csv = 'name,count,active\nfoo,1,true\n,,';
+    const schema = inferSchema(csv);
+    assert.deepEqual(schema.cols.map(c => c.repl.empty), [undefined, null, null]);
+
+    const parser = initParser(schema);
+    assert.deepEqual(parser.typedArrs(csv)[1], ['', null, null]);
+    assert.deepEqual(parser.typedCols(csv), [['foo', ''], [1, null], [true, null]]);
+    assert.deepEqual(parser.typedObjs(csv)[1], {name: '', count: null, active: null});
+    assert.deepEqual(parser.typedDeep(csv)[1], {name: '', count: null, active: null});
+
+    schema.cols[0].parse = str => [str];
+    assert.deepEqual(initParser(schema).typedArrs(csv)[1], [[''], null, null]);
+});
+
+test('all-string columns honor an explicit null replacement for empty fields', () => {
+    const csv = 'a,b\nfoo,bar\n,';
+    const schema = inferSchema(csv);
+    schema.cols[0].repl.empty = null;
+    const parser = initParser(schema);
+
+    assert.deepEqual(parser.typedArrs(csv)[1], [null, '']);
+    assert.deepEqual(parser.typedCols(csv), [['foo', null], ['bar', '']]);
+    assert.deepEqual(parser.stringArrs(csv)[1], ['', '']);
 });
 
 test('unsupported replacements preserve the all-string fast path', () => {
