@@ -993,6 +993,20 @@ test('typed objs (deep .0 nested objects and arrays)', () => {
     ]);
 });
 
+test('typed objs (deep digit-prefixed property names)', () => {
+    const csv = 'a.1st,a.2nd\n1,2\n';
+    assert.deepEqual(initParser(inferSchema(csv)).typedDeep(csv), [
+        { a: { '1st': 1, '2nd': 2 } },
+    ]);
+});
+
+test('typed objs (deep mixed dot and bracket indices)', () => {
+    const csv = 'a.0[0],a.0[1]\n1,2\n';
+    assert.deepEqual(initParser(inferSchema(csv)).typedDeep(csv), [
+        { a: [[1, 2]] },
+    ]);
+});
+
 function chunkString(str, len) {
     return str.match(new RegExp(`.{1,${len}}`, 'gms'));
 }
