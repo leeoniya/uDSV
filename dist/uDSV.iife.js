@@ -1,5 +1,5 @@
 /**
-* Copyright (c) 2026, Leon Sorokin
+* Copyright (c) 2027, Leon Sorokin
 * All rights reserved. (MIT Licensed)
 *
 * uDSV.js
@@ -124,7 +124,7 @@ var uDSV = (function (exports) {
 			let tplObj = {};
 
 			cols.forEach((col, colIdx) => {
-				let path = col.name.replace(/\.(\d+)\.?/g, '[$1]');
+				let path = col.name.replace(/\.(\d+)(?=[.\[]|$)/g, '[$1]');
 				let segs = /\s/.test(path) ? [path] : path.match(segsRe).map(seg => seg.replace(']', ''));
 
 				let node = tplObj;
@@ -199,7 +199,7 @@ var uDSV = (function (exports) {
 		const _maxCols = firstRowStr.split(colDelim).length;
 
 		const firstRows = [];
-		parse(csvStr, schema, 0, row => {
+		parse(csvStr, schema, null, row => {
 			firstRows.push(row);
 			return firstRows.length < maxRows;
 		}, true, _maxCols);
@@ -234,6 +234,7 @@ var uDSV = (function (exports) {
 	function initParser(schema) {
 		let { skip, cols } = schema;
 
+		let state = {skip};
 		let streaming = false;
 		let streamParse;
 		let streamCb;
@@ -263,7 +264,9 @@ var uDSV = (function (exports) {
 				let direct = byCol && cb === accum;
 				let convert = direct ? (appendCols ??= genConvertRow(true)) : (convertRow ??= genConvertRow());
 
-				let _skip = buf == null ? skip : 0;
+				if (buf == null)
+					state.skip = skip;
+
 				let fromRows = Array.isArray(csvStr);
 				let size = direct && fromRows && buf == null ? csvStr.length : 0;
 				let idx = direct && buf ? buf[0]?.length : 0;
@@ -305,7 +308,7 @@ var uDSV = (function (exports) {
 					if (convert !== identity && genConvertRow !== _toObjSGen)
 						nums ??= cols.map(c => c.type === T_NUMBER && c.parse == null);
 
-					prevUnparsed = parse(csvStr, schema, _skip, each, withEOF, null, reuseRow, nums);
+					prevUnparsed = parse(csvStr, schema, state, each, withEOF, null, reuseRow, nums);
 				}
 
 				if (prevUnparsed === false)
@@ -387,8 +390,9 @@ var uDSV = (function (exports) {
 	// todo: allow schema to have col.skip: true
 	// _maxCols is cols estimated by simple delimiter detection and split()
 	// returns the unparsed tail, or false if the callback stopped parsing
-	function parse(csvStr, schema, skip, each, withEOF, _maxCols, reuseRow, nums) {
+	function parse(csvStr, schema, state, each, withEOF, _maxCols, reuseRow, nums) {
 		csvStr = stripBOM(csvStr);
+		let skip = state?.skip ?? 0;
 
 		let {
 			row:  rowDelim,
@@ -444,7 +448,9 @@ var uDSV = (function (exports) {
 
 				row[lastColIdx] = readValue(csvStr, pos, end, nums?.[lastColIdx], trim);
 
-				if (--skip < 0 && each(row) === false)
+				if (skip > 0)
+					state.skip = --skip;
+				else if (each(row) === false)
 					return false;
 
 				if (!reuseRow)
@@ -549,6 +555,8 @@ var uDSV = (function (exports) {
 					takeToCommaOrEOL.lastIndex = pos;
 					v = takeToCommaOrEOL.exec(csvStr)[0];
 					pos += v.length;
+					if (trim)
+						v = v.trim();
 				}
 				else {
 					let end = csvStr.indexOf(colIdx === lastColIdx ? rowDelim : colDelim, pos);
@@ -582,7 +590,9 @@ var uDSV = (function (exports) {
 						row.fill('', colIdx);
 				}
 
-				if (--skip < 0 && each(row) === false)
+				if (skip > 0)
+					state.skip = --skip;
+				else if (each(row) === false)
 					return false;
 
 				if (!reuseRow || colIdx > numCols)
@@ -597,7 +607,7 @@ var uDSV = (function (exports) {
 		if (withEOF && colIdx === lastColIdx && linePos <= endPos) {
 			row[colIdx] = v;
 
-			if (--skip < 0)
+			if (skip === 0)
 				each(row);
 		}
 

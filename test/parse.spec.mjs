@@ -1101,6 +1101,20 @@ test('streaming waits for the LF after a quoted or empty last field', () => {
     assert.deepEqual(rows, [['1', '2', '3'], ['4', '5', ''], ['7', '8', '9']]);
 });
 
+test('chunk() counts skipped rows across chunk boundaries', () => {
+    const csv = 'id,price\r\n"int","usd"\r\n1,2';
+    const parser = initParser(inferSchema(csv, { header: rows => [rows[0], null] }));
+
+    for (let i = 0; i <= csv.length; i++) {
+        parser.chunk(csv.slice(0, i));
+        parser.chunk(csv.slice(i));
+        assert.deepEqual(parser.end(), [['1', '2']]);
+    }
+
+    parser.chunk('id,price\r\n"int","usd"');
+    assert.deepEqual(parser.end(), []);
+});
+
 test('chunk() stringArrs should call back each row', async (t) => {
     const csvStr = 'a,b,c\n1,2,3\n4,5,6\n7,8,9\n10,11,12\n13,14,15\n16,17,18';
 
