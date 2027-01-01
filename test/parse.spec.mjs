@@ -520,6 +520,16 @@ test('unquoted path { trim: true }', (t) => {
     ]);
 });
 
+test('schema inference trims unquoted headers and values alongside quoted fields', () => {
+    const csv = 'label , active , count \n"first ", true , 1\n"second ", false , 2';
+    const parser = initParser(inferSchema(csv, { trim: true }));
+
+    assert.deepEqual(parser.typedObjs(csv), [
+        {label: 'first ', active: true, count: 1},
+        {label: 'second ', active: false, count: 2},
+    ]);
+});
+
 test('quoted path { trim: true }', (t) => {
     for (const csvStr of [rfc4180]) {
         let schema = inferSchema(csvStr, { trim: true });

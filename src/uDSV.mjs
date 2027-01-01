@@ -537,6 +537,8 @@ function parse(csvStr, schema, skip, each, withEOF, _maxCols, reuseRow, nums) {
 				takeToCommaOrEOL.lastIndex = pos;
 				v = takeToCommaOrEOL.exec(csvStr)[0];
 				pos += v.length;
+				if (trim)
+					v = v.trim();
 			}
 			else {
 				let end = csvStr.indexOf(colIdx === lastColIdx ? rowDelim : colDelim, pos);
