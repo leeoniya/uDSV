@@ -1451,6 +1451,26 @@ test('strip BOM', (t) => {
     ]);
 });
 
+test('all-string columns use parse and repl', (t) => {
+    const csvStr = 'a,b\nx,p-q\n,null';
+
+    let schema = inferSchema(csvStr);
+    assert.deepEqual(schema.cols.map(c => c.type), ['s', 's']);
+
+    schema.cols[1].parse = str => str.split('-');
+    assert.deepEqual(initParser(schema).typedArrs(csvStr), [['x', ['p', 'q']], [null, ['null']]]);
+    assert.deepEqual(initParser(schema).typedCols(csvStr), [['x', null], [['p', 'q'], ['null']]]);
+    assert.deepEqual(initParser(schema).stringArrs(csvStr), [['x', 'p-q'], ['', 'null']]);
+
+    schema = inferSchema(csvStr);
+    schema.cols[0].repl.empty = '-';
+    assert.deepEqual(initParser(schema).typedArrs(csvStr), [['x', 'p-q'], ['-', 'null']]);
+
+    schema = inferSchema(csvStr);
+    schema.cols[1].repl.null = 0;
+    assert.deepEqual(initParser(schema).typedArrs(csvStr), [['x', 'p-q'], [null, 0]]);
+});
+
 test('transform stream', (t) => {
     class ParseCSVTransform extends Transform {
         #parser = null;
