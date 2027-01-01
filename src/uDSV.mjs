@@ -112,7 +112,7 @@ function genToTypedRow(cols, objs, deep, append) {
 		let tplObj = {};
 
 		cols.forEach((col, colIdx) => {
-			let path = col.name.replace(/\.(\d+)\.?/g, '[$1]');
+			let path = col.name.replace(/\.(\d+)(?=[.\[]|$)/g, '[$1]');
 			let segs = /\s/.test(path) ? [path] : path.match(segsRe).map(seg => seg.replace(']', ''));
 
 			let node = tplObj;
