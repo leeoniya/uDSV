@@ -114,7 +114,12 @@ const segsRe = /\w+(?:\[|\]?[\.\[]?|$)/gm;
 const identity = row => row;
 
 function genToTypedRow(cols, objs, deep, append) {
-	if (!objs && cols.every(c => c.type === T_STRING))
+	if (!objs && cols.every(c =>
+		c.type === T_STRING &&
+		c.parse == null &&
+		replExpr(c.repl.empty) == null &&
+		replExpr(c.repl.null) === void 0
+	))
 		return identity;
 
 	let buf = '';

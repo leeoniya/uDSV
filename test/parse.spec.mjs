@@ -1471,6 +1471,21 @@ test('all-string columns use parse and repl', (t) => {
     assert.deepEqual(initParser(schema).typedArrs(csvStr), [['x', 'p-q'], [null, 0]]);
 });
 
+test('unsupported replacements preserve the all-string fast path', () => {
+    const csv = 'a,b\nfoo,bar\n,null\nbaz,';
+
+    for (const key of ['empty', 'null']) {
+        const schema = inferSchema(csv);
+        schema.cols[1].repl[key] = [];
+        const parser = initParser(schema);
+        const rows = parser.stringArrs(csv);
+
+        assert.deepEqual(parser.typedArrs(csv), rows);
+        assert.deepEqual(parser.typedCols(csv), parser.stringCols(csv));
+        assert.equal(parser.typedArrs(rows)[1], rows[1]);
+    }
+});
+
 test('transform stream', (t) => {
     class ParseCSVTransform extends Transform {
         #parser = null;
