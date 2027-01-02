@@ -1007,6 +1007,22 @@ test('typed objs (deep mixed dot and bracket indices)', () => {
     ]);
 });
 
+test('typed objs (deep names with other characters)', () => {
+    const csv = 'first-name,名前,größe.ä-b,tags[0],$id\n1,2,3,4,5\n';
+    assert.deepEqual(initParser(inferSchema(csv)).typedDeep(csv), [
+        { 'first-name': 1, '名前': 2, 'größe': { 'ä-b': 3 }, tags: [4], $id: 5 },
+    ]);
+});
+
+test('typed objs (deep names that are not paths)', () => {
+    const csv = ',No.,tags[],speed[km/h],a..b,size 2.5,v.01\n1,2,3,4,5,6,7\n';
+    const parser = initParser(inferSchema(csv));
+    assert.deepEqual(parser.typedDeep(csv), [
+        { '': 1, 'No.': 2, 'tags[]': 3, 'speed[km/h]': 4, 'a..b': 5, 'size 2.5': 6, 'v.01': 7 },
+    ]);
+    assert.deepEqual(parser.typedDeep(csv), parser.typedObjs(csv));
+});
+
 function chunkString(str, len) {
     return str.match(new RegExp(`.{1,${len}}`, 'gms'));
 }
