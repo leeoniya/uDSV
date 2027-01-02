@@ -99,7 +99,9 @@ function getValParseExpr(ci, col) {
 	return parseExpr;
 }
 
-const segsRe = /\w+(?:\[|\]?[\.\[]?|$)/gm;
+// a.b[0].c, other names are kept whole
+const pathRe = /^(?:[^\s.[\]]+|\[[^\s.[\]]+\])(?:\.[^\s.[\]]+|\[(?:0|[1-9]\d*)\])*$/;
+const segsRe = /[^.[\]]+\]?[.[]?/g;
 const identity = row => row;
 
 function genToTypedRow(cols, objs, deep, append) {
@@ -118,13 +120,13 @@ function genToTypedRow(cols, objs, deep, append) {
 
 		cols.forEach((col, colIdx) => {
 			let path = col.name.replace(/\.(\d+)(?=[.\[]|$)/g, '[$1]');
-			let segs = /\s/.test(path) ? [path] : path.match(segsRe).map(seg => seg.replace(']', ''));
+			let segs = pathRe.test(path) ? path.match(segsRe).map(seg => seg.replace(']', '')) : [col.name];
 
 			let node = tplObj;
 
 			for (let key of segs) {
 				let endChar = key.at(-1);
-				let hasKids = endChar == '.' || endChar == '[';
+				let hasKids = segs.length > 1 && (endChar == '.' || endChar == '[');
 
 				if (hasKids) {
 					key = key.slice(0, -1);
